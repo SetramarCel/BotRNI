@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">ClickBot</string>
+    <string name="accessibility_service_description">ClickBot lit l\'écran et effectue les clics automatisés (pr.social et Instagram Lite) avec attente intelligente des chargements uniquement lorsque vous appuyez sur Démarrer.</string>
+    <string name="accessibility_service_label">ClickBot Robot</string>
+    <string name="overlay_title">ClickBot</string>
+    <string name="overlay_start">Démarrer</string>
+    <string name="overlay_resume">Reprendre</string>
+    <string name="overlay_pause">Pause</string>
+    <string name="overlay_stop">Stop</string>
+    <string name="overlay_status_ready">Prêt</string>
+    <string name="overlay_status_running">En cours</string>
+    <string name="overlay_status_waiting">Attente chargement…</string>
+    <string name="overlay_status_paused">En pause</string>
+    <string name="overlay_status_stopped">Arrêté</string>
+    <string name="cd_robot_banner">Illustration du workflow automatisé ClickBot</string>
+    <string name="cd_play_button">Démarrer le robot</string>
+    <string name="cd_pause_button">Mettre le robot en pause</string>
+    <string name="cd_stop_button">Arrêter le robot</string>
+    <string name="cd_collapse_overlay">Réduire ou agrandir le panneau flottant</string>
+    <string name="cd_drag_handle">Déplacer le panneau flottant</string>
+</resources>
