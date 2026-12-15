@@ -96,11 +96,11 @@ fun TimingSettingsTab(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                text = "Feo vocal active automatiquement",
+                                text = "Feo fampidirana alohan'ny hanombohana",
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "Mitonona ny anaranao rehefa manomboka sy miandry « Suivre », ary manazava izay bokotra tsindriny.",
+                                text = "Mitonona ny anaranao alohan'ny hanombohan'ny robot hoe ianao no nanao ny application ary tsy azo amidy izy io.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

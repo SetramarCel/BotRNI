@@ -154,61 +154,135 @@ object AccessibilityNodeFinder {
         }
     }
 
+    private val usernameRegex = Regex("@([A-Za-z0-9._]{2,35})")
+
     fun extractModalTargetUsername(
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int
     ): String? {
-        val maxTop = (screenHeight * 0.65f).toInt()
-        val candidate = nodes.firstOrNull { snap ->
-            val t = snap.combinedLabel.trim()
-            t.startsWith("@") &&
-                t.length in 3..40 &&
-                !t.contains(" ") &&
-                !t.contains("...") &&
-                !t.contains("…") &&
-                snap.bounds.top < maxTop
-        } ?: return null
-        return candidate.combinedLabel.trim().removePrefix("@").lowercase()
+        val compteRowTop = nodes.firstOrNull { snap ->
+            val l = snap.combinedLabel.uppercase()
+            l == "COMPTE" || l.startsWith("COMPTE ") || l.contains("RÉCOMPENSE") || l.contains("RECOMPENSE")
+        }?.bounds?.top ?: (screenHeight * 0.55f).toInt()
+
+        val maxTop = minOf(compteRowTop, (screenHeight * 0.55f).toInt())
+        val orderedNodes = nodes
+            .filter { it.bounds.top < maxTop }
+            .sortedBy { it.bounds.top }
+
+        for (snap in orderedNodes) {
+            val label = snap.combinedLabel.trim()
+            if (label.contains("COMPTE", ignoreCase = true)) continue
+            val match = usernameRegex.find(label) ?: continue
+            val endIndex = match.range.last + 1
+            val tail = if (endIndex < label.length) label.substring(endIndex) else ""
+            if (tail.startsWith("...") || tail.startsWith("…")) continue
+            val username = match.groupValues[1].trimEnd('.').lowercase()
+            if (username.length >= 2) {
+                return username
+            }
+        }
+        return null
     }
 
     fun isExpectedProfileVisible(
         nodes: List<ScreenNodeSnapshot>,
-        expectedUsername: String
+        expectedUsername: String,
+        screenHeight: Int
     ): Boolean {
         val needle = expectedUsername.trim().removePrefix("@").lowercase()
         if (needle.isEmpty()) return false
+        val maxProfileHeaderBottom = (screenHeight * 0.48f).toInt()
+        val topBarBottom = (screenHeight * 0.16f).toInt()
+
         return nodes.any { snap ->
-            val l = snap.combinedLabel.lowercase()
-            l == needle || l == "@$needle" || l.contains(needle)
+            if (snap.bounds.top > maxProfileHeaderBottom) return@any false
+            val l = snap.combinedLabel.trim().lowercase()
+            val exactOrMention = l == needle || l == "@$needle" || l.contains(needle)
+            val ellipsizedTopHeader = needle.length >= 12 &&
+                snap.bounds.top <= topBarBottom &&
+                l.startsWith(needle.take(10)) &&
+                (l.endsWith("...") || l.endsWith("…"))
+            exactOrMention || ellipsizedTopHeader
+        }
+    }
+
+    private fun findSuggestionsBoundaryTop(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int
+    ): Int {
+        val minY = (screenHeight * 0.25f).toInt()
+        return nodes
+            .filter { it.bounds.top >= minY }
+            .firstOrNull { snap ->
+                val l = snap.combinedLabel.lowercase()
+                l.contains("suggestions pour vous") ||
+                    l.contains("suggested for you") ||
+                    l.contains("découvrir des personnes") ||
+                    l.contains("discover people") ||
+                    l.contains("membres similaires") ||
+                    l == "suggestions"
+            }?.bounds?.top ?: (screenHeight * 0.58f).toInt()
+    }
+
+    private fun findProfileMessageButton(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int
+    ): ScreenNodeSnapshot? {
+        val minTop = (screenHeight * 0.20f).toInt()
+        val maxBottom = (screenHeight * 0.58f).toInt()
+        return nodes.firstOrNull { snap ->
+            val t = snap.text.trim().lowercase()
+            val d = snap.contentDesc.trim().lowercase()
+            val isMsg = t == "message" || d == "message" ||
+                t == "contacter" || d == "contacter"
+            isMsg && snap.bounds.top >= minTop && snap.bounds.bottom <= maxBottom
         }
     }
 
     fun findInstagramFollowButton(
         nodes: List<ScreenNodeSnapshot>,
+        screenWidth: Int,
         screenHeight: Int
     ): ScreenNodeSnapshot? {
-        val minTop = (screenHeight * 0.18f).toInt()
-        val maxBottom = (screenHeight * 0.88f).toInt()
-        return nodes.firstOrNull { snap ->
-            val t = snap.text.trim().lowercase()
-            val d = snap.contentDesc.trim().lowercase()
-            val exactText = t == "suivre" || t == "suivre en retour" || t == "follow" || t == "follow back"
-            val exactDesc = d == "suivre" || d == "suivre en retour" || d == "follow" || d == "follow back" ||
-                (d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par "))
-            (exactText || exactDesc) &&
-                snap.bounds.top >= minTop &&
-                snap.bounds.bottom <= maxBottom &&
-                snap.bounds.width() > 20 &&
-                snap.bounds.height() > 16
-        }
+        val minTop = (screenHeight * 0.20f).toInt()
+        val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight)
+        val maxBottom = minOf((screenHeight * 0.58f).toInt(), suggestionTop)
+        val messageBtn = findProfileMessageButton(nodes, screenHeight)
+
+        return nodes
+            .filter { snap ->
+                val t = snap.text.trim().lowercase()
+                val d = snap.contentDesc.trim().lowercase()
+                val exactText = t == "suivre" || t == "suivre en retour" || t == "follow" || t == "follow back"
+                val exactDesc = d == "suivre" || d == "suivre en retour" || d == "follow" || d == "follow back" ||
+                    (d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par "))
+                if (!(exactText || exactDesc)) return@filter false
+                if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@filter false
+                if (snap.bounds.width() <= 20 || snap.bounds.height() <= 16) return@filter false
+
+                if (messageBtn != null) {
+                    val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (screenHeight * 0.08f)
+                    val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
+                    sameRow && leftOfMessage
+                } else {
+                    // Main profile button without Message sits on left/center or spans wide; never a small right-side suggestion button
+                    snap.bounds.centerX() <= (screenWidth * 0.65f) || snap.bounds.width() >= (screenWidth * 0.35f)
+                }
+            }
+            .minByOrNull { it.bounds.top }
     }
 
     fun isAlreadyFollowingOnInstagram(
         nodes: List<ScreenNodeSnapshot>,
+        screenWidth: Int,
         screenHeight: Int
     ): Boolean {
-        val minTop = (screenHeight * 0.18f).toInt()
-        val maxBottom = (screenHeight * 0.88f).toInt()
+        val minTop = (screenHeight * 0.20f).toInt()
+        val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight)
+        val maxBottom = minOf((screenHeight * 0.58f).toInt(), suggestionTop)
+        val messageBtn = findProfileMessageButton(nodes, screenHeight)
+
         return nodes.any { snap ->
             val t = snap.text.trim().lowercase()
             val d = snap.contentDesc.trim().lowercase()
@@ -216,7 +290,16 @@ object AccessibilityNodeFinder {
                 t == "demandé(e)" || t == "following" || t == "requested" ||
                 d == "suivi(e)" || d == "abonné(e)" || d == "abonne(e)" ||
                 d == "demandé(e)" || d == "following" || d == "requested"
-            matched && snap.bounds.top >= minTop && snap.bounds.bottom <= maxBottom
+            if (!matched) return@any false
+            if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@any false
+
+            if (messageBtn != null) {
+                val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (screenHeight * 0.08f)
+                val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
+                sameRow && leftOfMessage
+            } else {
+                snap.bounds.centerX() <= (screenWidth * 0.65f) || snap.bounds.width() >= (screenWidth * 0.35f)
+            }
         }
     }
 

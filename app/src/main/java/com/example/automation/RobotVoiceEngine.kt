@@ -63,6 +63,10 @@ class RobotVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
+    fun isSpeaking(): Boolean {
+        return runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+    }
+
     fun stopSpeaking() {
         pendingUtterance = null
         runCatching { tts?.stop() }

@@ -221,7 +221,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         val activeName = uiState.value.config.userDisplayName.trim().ifBlank { "R'Nirina Marcel" }
         engine.isVoiceEnabled = true
         engine.speak(
-            text = "$activeName, vonona ny feo vocal ClickBot!",
+            text = "$activeName no nanao ity application ity, ary tsy azo amidy izy io.",
             dedupWindowMs = 200L
         )
     }
