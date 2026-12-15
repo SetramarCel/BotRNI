@@ -171,7 +171,7 @@ fun SetupGuideTab(
                 done = false,
                 instructions = listOf(
                     "Le robot ne démarre jamais seul : appuyez sur « ▶ Démarrer » sur la bulle flottante quand vous êtes prêt.",
-                    "Il clique Abonnement sur Instagram → Commencer → www.instagram → Suivre → Retour Chrome → Vérifier mon abonnement → Tâche suivante, en attendant les chargements.",
+                    "Il gère Abonnement (Suivre) et J'aime sur Instagram, attend le chrono « Commencer dans… » ainsi que le chargement en haut avant de cliquer.",
                     "Appuyez sur « ⏸ Pause » ou « ■ Stop » à tout moment pour arrêter immédiatement."
                 )
             )
@@ -183,7 +183,7 @@ fun SetupGuideTab(
                 title = "Feo fampidirana & Baiko amin'ny feo",
                 done = false,
                 instructions = listOf(
-                    "Alohan'ny hanombohan'ny robot ihany izy no miteny amin'ny teny frantsay hoe : « $activeName a créé cette application, et elle n'est pas à vendre. » — mangina izy mandritra ny asa.",
+                    "Alohan'ny hanombohan'ny robot sy isaky ny 3 minitra izy no miteny amin'ny teny frantsay hoe : « $activeName a créé cette application, et elle n'est pas à vendre. »",
                     "Raha hibaiko ny robot amin'ny feo, tsindrio « 🎙 Feo » eo amin'ny panneau flottant (na eto ambany), dia omeo alalana ny Mikrô (Microphone) amin'ny voalohany.",
                     "Baiko azo tenenina : « Démarrer / Alefa », « Pause », « Stop / Ajanony », « Tsindrio <anarana bokotra> », « Midina », « Miverena »."
                 )

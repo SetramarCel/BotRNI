@@ -44,10 +44,17 @@ class RobotAccessibilityService : AccessibilityService() {
 
     private var hasVisitedInstagramForCurrentTask = false
     private var expectedInstagramUsername: String? = null
+    private var currentTaskKind: InstagramTaskKind = InstagramTaskKind.FOLLOW
     private var instagramEnteredAtMs = 0L
     private var lastActionTimeMs = 0L
+    @Volatile
+    private var lastCreatorVoiceSpokenAtMs = 0L
 
     private fun userName(): String = currentConfig.userDisplayName.ifBlank { "R'Nirina Marcel" }
+
+    companion object {
+        private const val CREATOR_VOICE_REPEAT_INTERVAL_MS = 180_000L
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -158,6 +165,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     detail = "Reprise en cours…"
                 )
                 RobotStateStore.addLog("Reprise du robot")
+                speakCreatorNotice(force = false)
             }
             return
         }
@@ -166,6 +174,7 @@ class RobotAccessibilityService : AccessibilityService() {
         isStopRequested = false
         hasVisitedInstagramForCurrentTask = false
         expectedInstagramUsername = null
+        currentTaskKind = InstagramTaskKind.FOLLOW
         instagramEnteredAtMs = 0L
         RobotStateStore.resetSessionCompleted()
         RobotStateStore.updateState(
@@ -174,10 +183,7 @@ class RobotAccessibilityService : AccessibilityService() {
             detail = "Démarrage — ${userName()}…"
         )
         RobotStateStore.addLog("Robot démarré (${userName()})")
-        voiceEngine?.speak(
-            text = "${userName()} a créé cette application, et elle n'est pas à vendre.",
-            dedupWindowMs = 800L
-        )
+        speakCreatorNotice(force = true)
 
         automationJob = serviceScope.launch {
             try {
@@ -210,6 +216,7 @@ class RobotAccessibilityService : AccessibilityService() {
         isPaused = false
         hasVisitedInstagramForCurrentTask = false
         expectedInstagramUsername = null
+        currentTaskKind = InstagramTaskKind.FOLLOW
         instagramEnteredAtMs = 0L
         if (speakStop) {
             voiceEngine?.stopSpeaking()
@@ -222,6 +229,20 @@ class RobotAccessibilityService : AccessibilityService() {
             detail = reason
         )
         RobotStateStore.addLog(reason)
+    }
+
+    private fun speakCreatorNotice(force: Boolean = false) {
+        if (!currentConfig.voiceEnabled || isStopRequested || isPaused) return
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastCreatorVoiceSpokenAtMs) < CREATOR_VOICE_REPEAT_INTERVAL_MS) {
+            return
+        }
+        lastCreatorVoiceSpokenAtMs = now
+        voiceEngine?.speak(
+            text = "${userName()} a créé cette application, et elle n'est pas à vendre.",
+            dedupWindowMs = if (force) 800L else 60_000L,
+            flushCurrent = force
+        )
     }
 
     private suspend fun waitForOpeningNoticeIfEnabled() {
@@ -269,6 +290,8 @@ class RobotAccessibilityService : AccessibilityService() {
             }
             if (isStopRequested) break
 
+            speakCreatorNotice(force = false)
+
             // Enforce loop limit if configured
             val maxTasks = currentConfig.maxTasksPerRun
             if (maxTasks > 0 && RobotStateStore.sessionCompletedCount.value >= maxTasks) {
@@ -308,7 +331,17 @@ class RobotAccessibilityService : AccessibilityService() {
                 if (instagramEnteredAtMs == 0L) {
                     instagramEnteredAtMs = System.currentTimeMillis()
                 }
-                val handled = handleInstagramScreen(nodes, screenWidth, screenHeight)
+                val isLikeMode = currentTaskKind == InstagramTaskKind.LIKE ||
+                    (expectedInstagramUsername == null &&
+                        AccessibilityNodeFinder.isInstagramReelsOrPostScreen(nodes, screenWidth, screenHeight))
+
+                val handled = if (isLikeMode) {
+                    currentTaskKind = InstagramTaskKind.LIKE
+                    handleInstagramLikeScreen(root, nodes, screenWidth, screenHeight, dm.density)
+                } else {
+                    handleInstagramScreen(nodes, screenWidth, screenHeight)
+                }
+
                 if (handled) {
                     waitingSinceMs = 0L
                     lastLoggedWaitingMsg = ""
@@ -316,20 +349,33 @@ class RobotAccessibilityService : AccessibilityService() {
                 } else {
                     if (waitingSinceMs == 0L) waitingSinceMs = System.currentTimeMillis()
                     val elapsedSec = (System.currentTimeMillis() - waitingSinceMs) / 1000L
-                    val msg = expectedInstagramUsername?.let {
-                        "Chargement @$it (${elapsedSec}s)…"
-                    } ?: "Attente chargement Instagram (${elapsedSec}s)…"
+                    val hasTopBar = isLikeMode && AccessibilityNodeFinder.hasInstagramTopLoadingBar(
+                        root,
+                        screenWidth,
+                        screenHeight,
+                        dm.density
+                    )
+                    val msg = when {
+                        isLikeMode && hasTopBar -> "Miandry chargement eo ambony (${elapsedSec}s)…"
+                        isLikeMode -> "Chargement publication J'aime (${elapsedSec}s)…"
+                        expectedInstagramUsername != null -> "Chargement @$expectedInstagramUsername (${elapsedSec}s)…"
+                        else -> "Attente chargement Instagram (${elapsedSec}s)…"
+                    }
                     RobotStateStore.updateState(
                         status = RobotRunStatus.WAITING_LOADING,
                         step = WorkflowStep.WAIT_AND_SUIVRE,
                         detail = msg
                     )
-                    if (lastLoggedWaitingMsg != "ig_wait") {
+                    val waitLogKey = if (isLikeMode) "ig_like_wait" else "ig_wait"
+                    if (lastLoggedWaitingMsg != waitLogKey) {
                         RobotStateStore.addLog(
-                            expectedInstagramUsername?.let { "Attente profil @$it…" }
-                                ?: "Chargement profil Instagram Lite…"
+                            when {
+                                isLikeMode -> "Miandry chargement J'aime eo ambony…"
+                                expectedInstagramUsername != null -> "Attente profil @$expectedInstagramUsername…"
+                                else -> "Chargement profil Instagram Lite…"
+                            }
                         )
-                        lastLoggedWaitingMsg = "ig_wait"
+                        lastLoggedWaitingMsg = waitLogKey
                     }
 
                     if (elapsedSec >= currentConfig.loadingTimeoutSeconds) {
@@ -337,9 +383,13 @@ class RobotAccessibilityService : AccessibilityService() {
                         if (AccessibilityNodeFinder.isInstagramProfileUnavailable(nodes)) {
                             handleBrokenInstagramProfile()
                         } else {
-                            // Never leave Instagram Lite back to pr.social when target hasn't been followed!
+                            // Never leave Instagram Lite back to pr.social when target hasn't been followed or liked!
                             isPaused = true
-                            val targetTag = expectedInstagramUsername?.let { "@$it" } ?: "Suivre"
+                            val targetTag = when {
+                                isLikeMode -> "J'aime"
+                                expectedInstagramUsername != null -> "@$expectedInstagramUsername"
+                                else -> "Suivre"
+                            }
                             RobotStateStore.updateState(
                                 status = RobotRunStatus.PAUSED,
                                 step = WorkflowStep.WAIT_AND_SUIVRE,
@@ -358,6 +408,10 @@ class RobotAccessibilityService : AccessibilityService() {
 
             // 2. Inside Chrome (or Samsung/default browser) on pr.social
             if (isBrowserPackage(pkg) || AccessibilityNodeFinder.isOnPrSocialPage(nodes)) {
+                AccessibilityNodeFinder.detectChromeTaskKind(nodes)?.let { detected ->
+                    currentTaskKind = detected
+                }
+
                 // Priority A: "Tâche suivante ->" (Screenshot 6 OR "Toutes les places sont prises")
                 val nextTaskBtn = AccessibilityNodeFinder.findNextTaskButton(nodes)
                 if (nextTaskBtn != null) {
@@ -366,6 +420,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     scrollAttemptsOnTaskList = 0
                     hasVisitedInstagramForCurrentTask = false
                     expectedInstagramUsername = null
+                    currentTaskKind = InstagramTaskKind.FOLLOW
 
                     val retryWithDomClick = lastChromeActionKey == "next_task" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "next_task") {
@@ -415,7 +470,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     continue
                 }
 
-                // Priority B: "Vérifier mon abonnement" AFTER returning from Instagram (Screenshot 5)
+                // Priority B: "Vérifier mon abonnement" / "Vérifier mon J'aime" AFTER returning from Instagram
                 val verifyBtn = AccessibilityNodeFinder.findVerifySubscriptionButton(nodes)
                 if (verifyBtn != null && hasVisitedInstagramForCurrentTask) {
                     waitingSinceMs = 0L
@@ -430,14 +485,15 @@ class RobotAccessibilityService : AccessibilityService() {
                     }
                     sameChromeActionAttempts++
 
+                    val verifyLabel = verifyBtn.combinedLabel.ifBlank { "Vérifier" }
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
                         step = WorkflowStep.TAP_VERIFIER,
-                        detail = if (retryWithDomClick) "Nouvel essai : Vérifier" else "Clic : Vérifier mon abonnement"
+                        detail = if (retryWithDomClick) "Nouvel essai : Vérifier" else "Clic : $verifyLabel"
                     )
                     RobotStateStore.addLog(
-                        if (retryWithDomClick) "Chrome: nouvel essai Vérifier mon abonnement"
-                        else "Clic sur Vérifier mon abonnement"
+                        if (retryWithDomClick) "Chrome: nouvel essai $verifyLabel"
+                        else "Clic sur $verifyLabel"
                     )
 
                     humanDelay()
@@ -447,7 +503,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     ) ?: verifyBtn
                     tapSnapshot(freshVerifyBtn, preferNodeClickFirst = retryWithDomClick)
 
-                    // Wait for pr.social server verification loading (retry quickly with DOM click if button stayed untouched)
+                    // Wait for pr.social server verification loading or next task countdown ("Commencer dans Xs")
                     RobotStateStore.updateState(
                         status = RobotRunStatus.WAITING_LOADING,
                         step = WorkflowStep.TAP_VERIFIER,
@@ -457,6 +513,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     waitForNextScreenOrTimeout(timeoutMs = currentConfig.loadingTimeoutSeconds * 1000L) { nextNodes ->
                         val progressed = AccessibilityNodeFinder.findNextTaskButton(nextNodes) != null ||
                             AccessibilityNodeFinder.findStartTaskButton(nextNodes) != null ||
+                            AccessibilityNodeFinder.isStartTaskCountdownActive(nextNodes) ||
                             AccessibilityNodeFinder.findInstagramTaskRow(nextNodes, screenHeight) != null ||
                             AccessibilityNodeFinder.isAllSpotsTaken(nextNodes)
                         val stalledUntouched = !retryWithDomClick &&
@@ -475,15 +532,22 @@ class RobotAccessibilityService : AccessibilityService() {
                     continue
                 }
 
-                // Priority C: "www.instagram...." link BEFORE visiting Instagram (Screenshot 3)
+                // Priority C: "www.instagram...." link BEFORE visiting Instagram
                 val igLink = AccessibilityNodeFinder.findInstagramLinkNode(nodes)
                 if (igLink != null && !hasVisitedInstagramForCurrentTask) {
                     waitingSinceMs = 0L
                     lastLoggedWaitingMsg = ""
                     scrollAttemptsOnTaskList = 0
                     countedNextTaskScreen = false
-                    expectedInstagramUsername = AccessibilityNodeFinder.extractModalTargetUsername(nodes, screenHeight)
-                        ?: expectedInstagramUsername
+                    val detectedKind = AccessibilityNodeFinder.detectChromeTaskKind(nodes)
+                    if (detectedKind != null) currentTaskKind = detectedKind
+
+                    expectedInstagramUsername = if (currentTaskKind == InstagramTaskKind.LIKE) {
+                        null
+                    } else {
+                        AccessibilityNodeFinder.extractModalTargetUsername(nodes, screenHeight)
+                            ?: expectedInstagramUsername
+                    }
 
                     val retryWithDomClick = lastChromeActionKey == "ig_link" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "ig_link") {
@@ -492,15 +556,22 @@ class RobotAccessibilityService : AccessibilityService() {
                     }
                     sameChromeActionAttempts++
 
+                    val taskBadge = if (currentTaskKind == InstagramTaskKind.LIKE) "J'aime" else "Suivre"
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
                         step = WorkflowStep.OPEN_INSTAGRAM,
-                        detail = expectedInstagramUsername?.let { "Ouverture @$it…" }
-                            ?: "Ouverture du lien www.instagram…"
+                        detail = if (currentTaskKind == InstagramTaskKind.LIKE) {
+                            "Ouverture publication ($taskBadge)…"
+                        } else {
+                            expectedInstagramUsername?.let { "Ouverture @$it…" }
+                                ?: "Ouverture du lien www.instagram…"
+                        }
                     )
                     RobotStateStore.addLog(
                         if (retryWithDomClick) {
-                            "Chrome: nouvel essai www.instagram"
+                            "Chrome: nouvel essai www.instagram ($taskBadge)"
+                        } else if (currentTaskKind == InstagramTaskKind.LIKE) {
+                            "Clic sur www.instagram (J'aime)"
                         } else {
                             expectedInstagramUsername?.let { "Clic sur www.instagram (@$it)" }
                                 ?: "Clic sur www.instagram"
@@ -532,7 +603,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     continue
                 }
 
-                // Priority D: "Commencer • $0.002" (Screenshot 2)
+                // Priority D: "Commencer • $0.002" (ready — NOT "Commencer dans 3 s")
                 val startBtn = AccessibilityNodeFinder.findStartTaskButton(nodes)
                 if (startBtn != null) {
                     waitingSinceMs = 0L
@@ -540,7 +611,13 @@ class RobotAccessibilityService : AccessibilityService() {
                     scrollAttemptsOnTaskList = 0
                     countedNextTaskScreen = false
                     hasVisitedInstagramForCurrentTask = false
-                    expectedInstagramUsername = AccessibilityNodeFinder.extractModalTargetUsername(nodes, screenHeight)
+                    val detectedKind = AccessibilityNodeFinder.detectChromeTaskKind(nodes)
+                    if (detectedKind != null) currentTaskKind = detectedKind
+                    expectedInstagramUsername = if (currentTaskKind == InstagramTaskKind.LIKE) {
+                        null
+                    } else {
+                        AccessibilityNodeFinder.extractModalTargetUsername(nodes, screenHeight)
+                    }
 
                     val retryWithDomClick = lastChromeActionKey == "commencer" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "commencer") {
@@ -586,7 +663,27 @@ class RobotAccessibilityService : AccessibilityService() {
                     continue
                 }
 
-                // Priority E: Task list "Abonnement sur Instagram" (Screenshot 1)
+                // Priority D2: "Commencer dans 3 s" countdown — wait until countdown finishes and turns into "Commencer"
+                if (AccessibilityNodeFinder.isStartTaskCountdownActive(nodes)) {
+                    waitingSinceMs = 0L
+                    scrollAttemptsOnTaskList = 0
+                    countedNextTaskScreen = false
+                    lastChromeActionKey = ""
+                    sameChromeActionAttempts = 0
+                    RobotStateStore.updateState(
+                        status = RobotRunStatus.WAITING_LOADING,
+                        step = WorkflowStep.TAP_COMMENCER,
+                        detail = "Attente chrono (Commencer dans…)"
+                    )
+                    if (lastLoggedWaitingMsg != "countdown") {
+                        RobotStateStore.addLog("Chrono Commencer en cours…")
+                        lastLoggedWaitingMsg = "countdown"
+                    }
+                    delay(250L)
+                    continue
+                }
+
+                // Priority E: Task list "Abonnement sur Instagram" or "J'aime sur Instagram"
                 val taskRow = AccessibilityNodeFinder.findInstagramTaskRow(nodes, screenHeight)
                 if (taskRow != null) {
                     waitingSinceMs = 0L
@@ -595,6 +692,11 @@ class RobotAccessibilityService : AccessibilityService() {
                     countedNextTaskScreen = false
                     hasVisitedInstagramForCurrentTask = false
                     expectedInstagramUsername = null
+                    currentTaskKind = if (taskRow.combinedLabel.replace('’', '\'').contains("j'aime", ignoreCase = true)) {
+                        InstagramTaskKind.LIKE
+                    } else {
+                        InstagramTaskKind.FOLLOW
+                    }
 
                     val retryWithDomClick = lastChromeActionKey == "task_row" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "task_row") {
@@ -603,14 +705,19 @@ class RobotAccessibilityService : AccessibilityService() {
                     }
                     sameChromeActionAttempts++
 
+                    val taskTitle = if (currentTaskKind == InstagramTaskKind.LIKE) {
+                        "J'aime sur Instagram"
+                    } else {
+                        "Abonnement sur Instagram"
+                    }
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
                         step = WorkflowStep.SELECT_TASK,
-                        detail = if (retryWithDomClick) "Nouvel essai : tâche Instagram" else "Sélection : Abonnement sur Instagram"
+                        detail = if (retryWithDomClick) "Nouvel essai : tâche Instagram" else "Sélection : $taskTitle"
                     )
                     RobotStateStore.addLog(
-                        if (retryWithDomClick) "Chrome: nouvel essai Abonnement sur Instagram"
-                        else "Clic sur Abonnement sur Instagram"
+                        if (retryWithDomClick) "Chrome: nouvel essai $taskTitle"
+                        else "Clic sur $taskTitle"
                     )
 
                     humanDelay()
@@ -621,7 +728,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     ) ?: taskRow
                     tapSnapshot(freshTaskRow, preferNodeClickFirst = retryWithDomClick)
 
-                    // Wait for bottom sheet modal ("Commencer", "www.instagram" or "Tâche suivante") to appear
+                    // Wait for bottom sheet modal ("Commencer", countdown, "www.instagram" or "Tâche suivante") to appear
                     RobotStateStore.updateState(
                         status = RobotRunStatus.WAITING_LOADING,
                         step = WorkflowStep.TAP_COMMENCER,
@@ -629,6 +736,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     )
                     waitForNextScreenOrTimeout(timeoutMs = if (retryWithDomClick) 4500L else 2400L) { nextNodes ->
                         AccessibilityNodeFinder.findStartTaskButton(nextNodes) != null ||
+                            AccessibilityNodeFinder.isStartTaskCountdownActive(nextNodes) ||
                             AccessibilityNodeFinder.findInstagramLinkNode(nextNodes) != null ||
                             AccessibilityNodeFinder.findNextTaskButton(nextNodes) != null ||
                             AccessibilityNodeFinder.findVerifySubscriptionButton(nextNodes) != null
@@ -830,6 +938,123 @@ class RobotAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private suspend fun handleInstagramLikeScreen(
+        root: AccessibilityNodeInfo?,
+        nodes: List<ScreenNodeSnapshot>,
+        screenWidth: Int,
+        screenHeight: Int,
+        density: Float
+    ): Boolean {
+        val timeInIgMs = System.currentTimeMillis() - instagramEnteredAtMs
+
+        if (timeInIgMs >= 1400L && AccessibilityNodeFinder.isInstagramProfileUnavailable(nodes)) {
+            RobotStateStore.addLog("Publication Instagram introuvable", isError = true)
+            handleBrokenInstagramProfile()
+            return true
+        }
+
+        // Wait for the top loading progress bar ("chargement eny ambony") to finish before liking
+        val hasTopLoadingBar = AccessibilityNodeFinder.hasInstagramTopLoadingBar(
+            root = root,
+            screenWidth = screenWidth,
+            screenHeight = screenHeight,
+            density = density
+        )
+        val maxTopBarWaitMs = minOf(currentConfig.loadingTimeoutSeconds * 1000L, 12_000L)
+        val minLikeSettleMs = maxOf(2200L, currentConfig.followSettleDelayMs)
+        if ((hasTopLoadingBar && timeInIgMs < maxTopBarWaitMs) || timeInIgMs < minLikeSettleMs) {
+            return false
+        }
+
+        val likeBtn = AccessibilityNodeFinder.findInstagramLikeButton(nodes, screenWidth, screenHeight)
+        if (likeBtn != null) {
+            RobotStateStore.updateState(
+                status = RobotRunStatus.RUNNING,
+                step = WorkflowStep.WAIT_AND_SUIVRE,
+                detail = "Chargement terminé — clic sur J'aime"
+            )
+            RobotStateStore.addLog("Clic sur J'aime (Instagram Lite)")
+
+            humanDelay()
+            if (isStopRequested || isPaused) return true
+
+            val freshLikeBtn = AccessibilityNodeFinder.findInstagramLikeButton(
+                AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow()),
+                screenWidth,
+                screenHeight
+            ) ?: likeBtn
+            tapSnapshot(freshLikeBtn)
+
+            RobotStateStore.updateState(
+                status = RobotRunStatus.WAITING_LOADING,
+                step = WorkflowStep.RETURN_TO_CHROME,
+                detail = "Confirmation J'aime…"
+            )
+            waitWithPauseSupport(currentConfig.followSettleDelayMs)
+            if (isStopRequested || isPaused) return true
+
+            // Retry up to 2 times if Heart hasn't turned into Liked state yet
+            repeat(2) {
+                val afterNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                val stillUnlikedBtn = AccessibilityNodeFinder.findInstagramLikeButton(
+                    afterNodes,
+                    screenWidth,
+                    screenHeight
+                )
+                val nowLiked = AccessibilityNodeFinder.isAlreadyLikedOnInstagram(afterNodes, screenHeight)
+                if (nowLiked || stillUnlikedBtn == null) {
+                    return@repeat
+                }
+                RobotStateStore.addLog("Nouvel essai clic J'aime…")
+                if (!tryClickNodeOrParent(stillUnlikedBtn.node)) {
+                    dispatchHumanTap(stillUnlikedBtn.tapX, stillUnlikedBtn.tapY)
+                }
+                waitWithPauseSupport(1400L)
+                if (isStopRequested || isPaused) return true
+            }
+
+            val finalNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+            val stillNotLiked = AccessibilityNodeFinder.findInstagramLikeButton(
+                finalNodes,
+                screenWidth,
+                screenHeight
+            ) != null && !AccessibilityNodeFinder.isAlreadyLikedOnInstagram(finalNodes, screenHeight)
+            if (stillNotLiked) {
+                isPaused = true
+                RobotStateStore.updateState(
+                    status = RobotRunStatus.PAUSED,
+                    step = WorkflowStep.WAIT_AND_SUIVRE,
+                    detail = "Tsy mbola voakitika ny J'aime — mijanona eo aloha"
+                )
+                RobotStateStore.addLog("J'aime mbola tsy voakitika — mijanona eo amin'ny Instagram", isError = true)
+                return true
+            }
+
+            hasVisitedInstagramForCurrentTask = true
+            instagramEnteredAtMs = 0L
+            returnToChrome()
+            return true
+        }
+
+        if (AccessibilityNodeFinder.isAlreadyLikedOnInstagram(nodes, screenHeight)) {
+            RobotStateStore.updateState(
+                status = RobotRunStatus.RUNNING,
+                step = WorkflowStep.RETURN_TO_CHROME,
+                detail = "Déjà aimé — retour vers Chrome"
+            )
+            RobotStateStore.addLog("Déjà aimé — retour vers Chrome")
+            hasVisitedInstagramForCurrentTask = true
+            instagramEnteredAtMs = 0L
+            waitWithPauseSupport(700L)
+            if (!isStopRequested && !isPaused) {
+                returnToChrome()
+            }
+            return true
+        }
+
+        return false
+    }
+
     private suspend fun handleBrokenInstagramProfile() {
         instagramEnteredAtMs = 0L
         when (currentConfig.brokenLinkAction) {
@@ -960,6 +1185,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 delay(120L)
                 continue
             }
+            speakCreatorNotice(force = false)
             val chunk = minOf(step, remaining)
             delay(chunk)
             remaining -= chunk

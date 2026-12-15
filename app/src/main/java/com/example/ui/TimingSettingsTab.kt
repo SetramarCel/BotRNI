@@ -96,11 +96,11 @@ fun TimingSettingsTab(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                text = "Feo fampidirana alohan'ny hanombohana",
+                                text = "Feo fampidirana (averina isaky ny 3 min)",
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "Annonce en français avant le démarrage : « [Nom] a créé cette application, et elle n'est pas à vendre. »",
+                                text = "Annonce en français au démarrage puis toutes les 3 minutes : « [Nom] a créé cette application, et elle n'est pas à vendre. »",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
