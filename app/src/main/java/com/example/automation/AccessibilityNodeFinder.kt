@@ -18,12 +18,12 @@ data class ScreenNodeSnapshot(
 
 object AccessibilityNodeFinder {
 
-    private const val MAX_DEPTH = 42
-    private const val MAX_NODES = 900
+    private const val MAX_DEPTH = 80
+    private const val MAX_NODES = 3000
 
     fun collectVisibleNodes(root: AccessibilityNodeInfo?): List<ScreenNodeSnapshot> {
         if (root == null) return emptyList()
-        val result = ArrayList<ScreenNodeSnapshot>(64)
+        val result = ArrayList<ScreenNodeSnapshot>(128)
         traverse(root, 0, result)
         return result
     }
@@ -66,31 +66,54 @@ object AccessibilityNodeFinder {
         }
     }
 
+    private fun List<ScreenNodeSnapshot>.pickTightestMatch(
+        predicate: (ScreenNodeSnapshot) -> Boolean
+    ): ScreenNodeSnapshot? {
+        val candidates = filter(predicate)
+        if (candidates.isEmpty()) return null
+        val visibleReasonable = candidates.filter {
+            it.bounds.width() >= 20 &&
+                it.bounds.height() >= 16 &&
+                it.bounds.top >= 0 &&
+                it.bounds.centerX() > 0 &&
+                it.bounds.centerY() > 40
+        }.ifEmpty { candidates }
+
+        return visibleReasonable.sortedWith(
+            compareBy<ScreenNodeSnapshot>(
+                { it.bounds.height() > 500 },
+                { !it.isClickable },
+                { it.bounds.width().toLong() * it.bounds.height().toLong() }
+            )
+        ).firstOrNull()
+    }
+
     fun findNextTaskButton(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
-        return nodes.firstOrNull {
+        return nodes.pickTightestMatch {
             it.combinedLabel.contains("Tâche suivante", ignoreCase = true) ||
                 it.combinedLabel.contains("Tache suivante", ignoreCase = true)
         }
     }
 
     fun findVerifySubscriptionButton(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
-        return nodes.firstOrNull {
+        return nodes.pickTightestMatch {
             it.combinedLabel.contains("Vérifier mon abonnement", ignoreCase = true) ||
                 it.combinedLabel.contains("Verifier mon abonnement", ignoreCase = true)
         }
     }
 
     fun findStartTaskButton(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
-        return nodes.firstOrNull { snap ->
+        return nodes.pickTightestMatch { snap ->
             val label = snap.combinedLabel
-            (label.contains("Commencer", ignoreCase = true)) &&
+            label.length <= 48 &&
+                label.contains("Commencer", ignoreCase = true) &&
                 !label.contains("commencée", ignoreCase = true) &&
                 !label.contains("commencee", ignoreCase = true)
         }
     }
 
     fun findInstagramLinkNode(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
-        return nodes.firstOrNull { snap ->
+        return nodes.pickTightestMatch { snap ->
             val lower = snap.combinedLabel.lowercase()
             lower.contains("www.instagram") ||
                 lower.contains("instagram.com/") ||
@@ -99,7 +122,7 @@ object AccessibilityNodeFinder {
     }
 
     fun findCancelTaskButton(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
-        return nodes.firstOrNull {
+        return nodes.pickTightestMatch {
             it.combinedLabel.contains("Annuler la tâche", ignoreCase = true) ||
                 it.combinedLabel.contains("Annuler la tache", ignoreCase = true)
         }
@@ -117,13 +140,15 @@ object AccessibilityNodeFinder {
     fun isTaskModalOpen(nodes: List<ScreenNodeSnapshot>): Boolean {
         return nodes.any { snap ->
             val l = snap.combinedLabel
-            l.contains("Commencer", ignoreCase = true) && !l.contains("commencée", ignoreCase = true) ||
+            (l.length <= 48 && l.contains("Commencer", ignoreCase = true) && !l.contains("commencée", ignoreCase = true)) ||
                 l.contains("Vérifier mon abonnement", ignoreCase = true) ||
+                l.contains("Verifier mon abonnement", ignoreCase = true) ||
                 l.contains("Tâche suivante", ignoreCase = true) ||
+                l.contains("Tache suivante", ignoreCase = true) ||
                 l.contains("Toutes les places sont prises", ignoreCase = true) ||
-                l.equals("En cours", ignoreCase = true) ||
-                l.equals("En vérification", ignoreCase = true) ||
-                l.contains("Ouvrez le profil et suivez-le", ignoreCase = true)
+                l.contains("Ouvrez le profil et suivez-le", ignoreCase = true) ||
+                l.contains("Confirmez votre abonnement", ignoreCase = true) ||
+                l.contains("Annuler la tâche", ignoreCase = true)
         }
     }
 
@@ -132,15 +157,50 @@ object AccessibilityNodeFinder {
         screenHeight: Int
     ): ScreenNodeSnapshot? {
         if (isTaskModalOpen(nodes)) return null
-        val minTop = (screenHeight * 0.27f).toInt()
-        val maxBottom = (screenHeight * 0.89f).toInt()
-        return nodes.firstOrNull { snap ->
-            val label = snap.combinedLabel
-            (label.contains("Abonnement sur Instagram", ignoreCase = true) ||
-                label.contains("Abonnement sur instagrame", ignoreCase = true)) &&
+        val minTop = (screenHeight * 0.14f).toInt()
+        val maxBottom = (screenHeight * 0.94f).toInt()
+        val maxRowHeight = (screenHeight * 0.30f).toInt()
+
+        val directTask = nodes
+            .filter { snap ->
+                val label = snap.combinedLabel
+                (label.contains("Abonnement sur Instagram", ignoreCase = true) ||
+                    label.contains("Abonnement sur instagrame", ignoreCase = true) ||
+                    label.contains("Abonnement Instagram", ignoreCase = true)) &&
+                    snap.bounds.top >= minTop &&
+                    snap.bounds.bottom <= maxBottom &&
+                    snap.bounds.width() >= 20 &&
+                    snap.bounds.height() in 16..maxRowHeight
+            }
+            .sortedWith(compareBy<ScreenNodeSnapshot>({ it.bounds.top }, { !it.isClickable }))
+            .firstOrNull()
+        if (directTask != null) return directTask
+
+        // Fallback: pr.social/tasks collapsed category card ("Instagram" + "29 tâches")
+        val igHeaders = nodes.filter { snap ->
+            val l = snap.combinedLabel.trim().lowercase()
+            (l == "instagram" || l.startsWith("instagram ") || l.startsWith("instagram\n")) &&
+                !l.contains("instagram.com") &&
+                snap.bounds.top >= minTop &&
+                snap.bounds.bottom <= maxBottom &&
+                snap.bounds.width() >= 20 &&
+                snap.bounds.height() in 16..maxRowHeight
+        }
+        val tacheNodes = nodes.filter { snap ->
+            val l = snap.combinedLabel.lowercase()
+            (l.contains("tâche") || l.contains("tache") || l.contains("task")) &&
+                !l.equals("tâches", ignoreCase = true) &&
+                !l.equals("taches", ignoreCase = true) &&
                 snap.bounds.top >= minTop &&
                 snap.bounds.bottom <= maxBottom
         }
+        for (ig in igHeaders) {
+            val paired = tacheNodes.any { t ->
+                kotlin.math.abs(t.bounds.centerY() - ig.bounds.centerY()) <= (screenHeight * 0.09f)
+            }
+            if (paired) return ig
+        }
+        return null
     }
 
     fun isOnPrSocialPage(nodes: List<ScreenNodeSnapshot>): Boolean {
@@ -150,7 +210,12 @@ object AccessibilityNodeFinder {
                 l.contains("abonnement sur instagram") ||
                 l.contains("mes tâches") ||
                 l.contains("vérifier mon abonnement") ||
-                l.contains("tâche suivante")
+                l.contains("verifier mon abonnement") ||
+                l.contains("tâche suivante") ||
+                l.contains("ouvrez le profil et suivez-le") ||
+                l.contains("annuler la tâche") ||
+                ((l.contains("tâche") || l.contains("task")) &&
+                    nodes.any { it.combinedLabel.equals("Instagram", ignoreCase = true) })
         }
     }
 

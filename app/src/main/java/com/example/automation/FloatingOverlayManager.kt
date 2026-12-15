@@ -350,6 +350,14 @@ class FloatingOverlayManager(
         }
     }
 
+    fun getOverlayScreenBounds(): android.graphics.Rect? {
+        val view = rootView ?: return null
+        if (view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) return null
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return android.graphics.Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
+    }
+
     fun remove() {
         rootView?.let { view ->
             runCatching { windowManager.removeView(view) }
