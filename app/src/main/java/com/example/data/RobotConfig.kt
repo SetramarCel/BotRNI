@@ -23,12 +23,14 @@ enum class BrokenLinkAction(val label: String, val description: String) {
 }
 
 data class RobotConfig(
-    val minHumanDelayMs: Long = 900L,
-    val maxHumanDelayMs: Long = 1750L,
-    val followSettleDelayMs: Long = 2200L,
+    val minHumanDelayMs: Long = 500L,
+    val maxHumanDelayMs: Long = 1050L,
+    val followSettleDelayMs: Long = 1800L,
     val loadingTimeoutSeconds: Int = 22,
     val maxTasksPerRun: Int = 0, // 0 = illimité jusqu'à Stop
     val returnToChromeMode: ReturnToChromeMode = ReturnToChromeMode.DIRECT_LAUNCH,
     val brokenLinkAction: BrokenLinkAction = BrokenLinkAction.CANCEL_AND_CONTINUE,
-    val showFloatingOverlay: Boolean = true
+    val showFloatingOverlay: Boolean = true,
+    val voiceEnabled: Boolean = true,
+    val userDisplayName: String = "R'Nirina Marcel"
 )

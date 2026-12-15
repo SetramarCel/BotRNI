@@ -154,6 +154,35 @@ object AccessibilityNodeFinder {
         }
     }
 
+    fun extractModalTargetUsername(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int
+    ): String? {
+        val maxTop = (screenHeight * 0.65f).toInt()
+        val candidate = nodes.firstOrNull { snap ->
+            val t = snap.combinedLabel.trim()
+            t.startsWith("@") &&
+                t.length in 3..40 &&
+                !t.contains(" ") &&
+                !t.contains("...") &&
+                !t.contains("…") &&
+                snap.bounds.top < maxTop
+        } ?: return null
+        return candidate.combinedLabel.trim().removePrefix("@").lowercase()
+    }
+
+    fun isExpectedProfileVisible(
+        nodes: List<ScreenNodeSnapshot>,
+        expectedUsername: String
+    ): Boolean {
+        val needle = expectedUsername.trim().removePrefix("@").lowercase()
+        if (needle.isEmpty()) return false
+        return nodes.any { snap ->
+            val l = snap.combinedLabel.lowercase()
+            l == needle || l == "@$needle" || l.contains(needle)
+        }
+    }
+
     fun findInstagramFollowButton(
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int
@@ -163,9 +192,14 @@ object AccessibilityNodeFinder {
         return nodes.firstOrNull { snap ->
             val t = snap.text.trim().lowercase()
             val d = snap.contentDesc.trim().lowercase()
-            val exactMatch = t == "suivre" || t == "suivre en retour" || t == "follow" || t == "follow back" ||
-                d == "suivre" || d == "suivre en retour" || d == "follow" || d == "follow back"
-            exactMatch && snap.bounds.top >= minTop && snap.bounds.bottom <= maxBottom
+            val exactText = t == "suivre" || t == "suivre en retour" || t == "follow" || t == "follow back"
+            val exactDesc = d == "suivre" || d == "suivre en retour" || d == "follow" || d == "follow back" ||
+                (d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par "))
+            (exactText || exactDesc) &&
+                snap.bounds.top >= minTop &&
+                snap.bounds.bottom <= maxBottom &&
+                snap.bounds.width() > 20 &&
+                snap.bounds.height() > 16
         }
     }
 
@@ -180,7 +214,8 @@ object AccessibilityNodeFinder {
             val d = snap.contentDesc.trim().lowercase()
             val matched = t == "suivi(e)" || t == "abonné(e)" || t == "abonne(e)" ||
                 t == "demandé(e)" || t == "following" || t == "requested" ||
-                d == "suivi(e)" || d == "abonné(e)" || d == "following" || d == "requested"
+                d == "suivi(e)" || d == "abonné(e)" || d == "abonne(e)" ||
+                d == "demandé(e)" || d == "following" || d == "requested"
             matched && snap.bounds.top >= minTop && snap.bounds.bottom <= maxBottom
         }
     }
@@ -228,5 +263,32 @@ object AccessibilityNodeFinder {
             snap.bounds.centerX()
         }
         return x to snap.bounds.centerY()
+    }
+
+    fun findNodeBySpokenText(
+        nodes: List<ScreenNodeSnapshot>,
+        spokenQuery: String
+    ): ScreenNodeSnapshot? {
+        val normQuery = VoiceCommandParser.normalize(spokenQuery)
+        if (normQuery.isEmpty()) return null
+
+        val exact = nodes.firstOrNull { VoiceCommandParser.normalize(it.combinedLabel) == normQuery }
+        if (exact != null) return exact
+
+        val starts = nodes.firstOrNull { VoiceCommandParser.normalize(it.combinedLabel).startsWith(normQuery) }
+        if (starts != null) return starts
+
+        val contains = nodes.firstOrNull { VoiceCommandParser.normalize(it.combinedLabel).contains(normQuery) }
+        if (contains != null) return contains
+
+        // Word-level fallback (all words in query appear in node label)
+        val tokens = normQuery.split(" ").filter { it.length >= 2 }
+        if (tokens.isNotEmpty()) {
+            return nodes.firstOrNull { snap ->
+                val normLabel = VoiceCommandParser.normalize(snap.combinedLabel)
+                tokens.all { token -> normLabel.contains(token) }
+            }
+        }
+        return null
     }
 }

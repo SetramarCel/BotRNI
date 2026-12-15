@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,11 +44,14 @@ import com.example.ui.theme.SignalGreen
 @Composable
 fun SetupGuideTab(
     isServiceEnabled: Boolean,
+    userDisplayName: String,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenAppBatterySettings: () -> Unit,
     onOpenChromePrSocial: () -> Unit,
+    onOpenVoiceCommand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val activeName = userDisplayName.trim().ifBlank { "R'Nirina Marcel" }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -68,7 +72,7 @@ fun SetupGuideTab(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Suivez ces 4 étapes simples (zavatra kitina ao amin'ny Paramètres) pour faire fonctionner ClickBot sur Chrome et Instagram Lite.",
+                        text = "Suivez ces 5 étapes simples (zavatra kitina ao amin'ny Paramètres) pour faire fonctionner ClickBot et les commandes vocales.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -171,6 +175,31 @@ fun SetupGuideTab(
                     "Appuyez sur « ⏸ Pause » ou « ■ Stop » à tout moment pour arrêter immédiatement."
                 )
             )
+        }
+
+        item {
+            GuideStepCard(
+                stepNumber = 5,
+                title = "Feo vocal & Baiko amin'ny feo",
+                done = false,
+                instructions = listOf(
+                    "Mandeha ho azy ny feo vocal: manonona « $activeName » rehefa manomboka sy rehefa miandry ny « Suivre » ao amin'ny Instagram Lite, ary manazava izay bokotra tsindriny.",
+                    "Raha hibaiko ny robot amin'ny feo, tsindrio « 🎙 Feo » eo amin'ny panneau flottant (na eto ambany), dia omeo alalana ny Mikrô (Microphone) amin'ny voalohany.",
+                    "Baiko azo tenenina : « Démarrer / Alefa », « Pause », « Stop / Ajanony », « Tsindrio <anarana bokotra> », « Midina », « Miverena »."
+                )
+            ) {
+                FilledTonalButton(
+                    onClick = onOpenVoiceCommand,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("guide_voice_btn")
+                ) {
+                    Icon(Icons.Rounded.Mic, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Hanandrana Baiko @ Feo")
+                }
+            }
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }

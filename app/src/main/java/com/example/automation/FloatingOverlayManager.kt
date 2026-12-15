@@ -14,6 +14,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.example.MainActivity
+import com.example.ui.VoiceCommandActivity
 import kotlin.math.abs
 
 @SuppressLint("SetTextI18n")
@@ -35,6 +36,7 @@ class FloatingOverlayManager(
     private var startButton: TextView? = null
     private var pauseButton: TextView? = null
     private var stopButton: TextView? = null
+    private var micButton: TextView? = null
 
     private fun dp(value: Int): Int {
         return (value * context.resources.displayMetrics.density).toInt()
@@ -148,6 +150,11 @@ class FloatingOverlayManager(
         }
         stopButton = btnStop
 
+        val btnMic = createActionButton("🎙 Feo", "#2563EB", "#FFFFFF").apply {
+            setOnClickListener { openVoiceCommandModal() }
+        }
+        micButton = btnMic
+
         btnRow.addView(btnStart, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(40)
@@ -159,6 +166,11 @@ class FloatingOverlayManager(
         ).apply { marginEnd = dp(6) })
 
         btnRow.addView(btnStop, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(40)
+        ).apply { marginEnd = dp(6) })
+
+        btnRow.addView(btnMic, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(40)
         ))
@@ -284,6 +296,13 @@ class FloatingOverlayManager(
         runCatching { context.startActivity(intent) }
     }
 
+    private fun openVoiceCommandModal() {
+        val intent = Intent(context, VoiceCommandActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     fun renderState(status: RobotRunStatus, detail: String, count: Int) {
         if (rootView == null) return
 
@@ -305,10 +324,12 @@ class FloatingOverlayManager(
         if (isCollapsed) {
             controlsRow?.visibility = View.VISIBLE
             startButton?.visibility = if (!isRunning) View.VISIBLE else View.GONE
-            startButton?.text = if (isPaused) "▶" else "▶"
+            startButton?.text = "▶"
             pauseButton?.visibility = View.GONE
             stopButton?.visibility = if (isRunning || isPaused) View.VISIBLE else View.GONE
             stopButton?.text = "■"
+            micButton?.visibility = View.VISIBLE
+            micButton?.text = "🎙"
         } else {
             controlsRow?.visibility = View.VISIBLE
             startButton?.visibility = if (!isRunning) View.VISIBLE else View.GONE
@@ -316,6 +337,8 @@ class FloatingOverlayManager(
             pauseButton?.visibility = if (isRunning) View.VISIBLE else View.GONE
             stopButton?.visibility = if (isRunning || isPaused) View.VISIBLE else View.GONE
             stopButton?.text = "■ Stop"
+            micButton?.visibility = View.VISIBLE
+            micButton?.text = "🎙 Feo"
         }
     }
 

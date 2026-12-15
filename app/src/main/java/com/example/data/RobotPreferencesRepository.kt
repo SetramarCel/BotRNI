@@ -26,15 +26,17 @@ class RobotPreferencesRepository(private val context: Context) {
         val BROKEN_LINK_ACTION = stringPreferencesKey("broken_link_action")
         val SHOW_FLOATING_OVERLAY = booleanPreferencesKey("show_floating_overlay")
         val TOTAL_COMPLETED_TASKS = intPreferencesKey("total_completed_tasks")
+        val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
+        val USER_DISPLAY_NAME = stringPreferencesKey("user_display_name")
     }
 
     val configFlow: Flow<RobotConfig> = context.dataStore.data.map { prefs ->
-        val minDelay = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 900L
-        val maxDelay = (prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 1750L).coerceAtLeast(minDelay + 200L)
+        val minDelay = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 500L
+        val maxDelay = (prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 1050L).coerceAtLeast(minDelay + 200L)
         RobotConfig(
             minHumanDelayMs = minDelay,
             maxHumanDelayMs = maxDelay,
-            followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 2200L,
+            followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 1800L,
             loadingTimeoutSeconds = prefs[Keys.LOADING_TIMEOUT_SEC] ?: 22,
             maxTasksPerRun = prefs[Keys.MAX_TASKS_PER_RUN] ?: 0,
             returnToChromeMode = prefs[Keys.RETURN_TO_CHROME_MODE]?.let { name ->
@@ -43,7 +45,9 @@ class RobotPreferencesRepository(private val context: Context) {
             brokenLinkAction = prefs[Keys.BROKEN_LINK_ACTION]?.let { name ->
                 runCatching { BrokenLinkAction.valueOf(name) }.getOrNull()
             } ?: BrokenLinkAction.CANCEL_AND_CONTINUE,
-            showFloatingOverlay = prefs[Keys.SHOW_FLOATING_OVERLAY] ?: true
+            showFloatingOverlay = prefs[Keys.SHOW_FLOATING_OVERLAY] ?: true,
+            voiceEnabled = prefs[Keys.VOICE_ENABLED] ?: true,
+            userDisplayName = prefs[Keys.USER_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "R'Nirina Marcel"
         )
     }
 
@@ -54,9 +58,9 @@ class RobotPreferencesRepository(private val context: Context) {
     suspend fun updateConfig(transform: (RobotConfig) -> RobotConfig) {
         context.dataStore.edit { prefs ->
             val current = RobotConfig(
-                minHumanDelayMs = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 900L,
-                maxHumanDelayMs = prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 1750L,
-                followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 2200L,
+                minHumanDelayMs = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 500L,
+                maxHumanDelayMs = prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 1050L,
+                followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 1800L,
                 loadingTimeoutSeconds = prefs[Keys.LOADING_TIMEOUT_SEC] ?: 22,
                 maxTasksPerRun = prefs[Keys.MAX_TASKS_PER_RUN] ?: 0,
                 returnToChromeMode = prefs[Keys.RETURN_TO_CHROME_MODE]?.let {
@@ -65,7 +69,9 @@ class RobotPreferencesRepository(private val context: Context) {
                 brokenLinkAction = prefs[Keys.BROKEN_LINK_ACTION]?.let {
                     runCatching { BrokenLinkAction.valueOf(it) }.getOrNull()
                 } ?: BrokenLinkAction.CANCEL_AND_CONTINUE,
-                showFloatingOverlay = prefs[Keys.SHOW_FLOATING_OVERLAY] ?: true
+                showFloatingOverlay = prefs[Keys.SHOW_FLOATING_OVERLAY] ?: true,
+                voiceEnabled = prefs[Keys.VOICE_ENABLED] ?: true,
+                userDisplayName = prefs[Keys.USER_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "R'Nirina Marcel"
             )
             val updated = transform(current)
             prefs[Keys.MIN_HUMAN_DELAY_MS] = updated.minHumanDelayMs
@@ -76,6 +82,8 @@ class RobotPreferencesRepository(private val context: Context) {
             prefs[Keys.RETURN_TO_CHROME_MODE] = updated.returnToChromeMode.name
             prefs[Keys.BROKEN_LINK_ACTION] = updated.brokenLinkAction.name
             prefs[Keys.SHOW_FLOATING_OVERLAY] = updated.showFloatingOverlay
+            prefs[Keys.VOICE_ENABLED] = updated.voiceEnabled
+            prefs[Keys.USER_DISPLAY_NAME] = updated.userDisplayName.ifBlank { "R'Nirina Marcel" }
         }
     }
 

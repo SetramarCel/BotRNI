@@ -37,6 +37,13 @@ enum class RobotCommand {
     HIDE_OVERLAY
 }
 
+sealed interface VoiceActionRequest {
+    data object GlobalBack : VoiceActionRequest
+    data object ScrollDown : VoiceActionRequest
+    data object OpenChrome : VoiceActionRequest
+    data class TapByText(val targetQuery: String, val rawSpeech: String) : VoiceActionRequest
+}
+
 data class RobotLogEntry(
     val id: Long,
     val timestamp: String,
@@ -57,6 +64,9 @@ object RobotStateStore {
     private val _statusDetail = MutableStateFlow("Appuyez sur Démarrer quand Chrome est sur pr.social")
     val statusDetail: StateFlow<String> = _statusDetail.asStateFlow()
 
+    private val _lastVoiceAnnouncement = MutableStateFlow("")
+    val lastVoiceAnnouncement: StateFlow<String> = _lastVoiceAnnouncement.asStateFlow()
+
     private val _sessionCompletedCount = MutableStateFlow(0)
     val sessionCompletedCount: StateFlow<Int> = _sessionCompletedCount.asStateFlow()
 
@@ -65,6 +75,9 @@ object RobotStateStore {
 
     private val _commands = MutableSharedFlow<RobotCommand>(extraBufferCapacity = 16)
     val commands: SharedFlow<RobotCommand> = _commands.asSharedFlow()
+
+    private val _voiceRequests = MutableSharedFlow<VoiceActionRequest>(extraBufferCapacity = 16)
+    val voiceRequests: SharedFlow<VoiceActionRequest> = _voiceRequests.asSharedFlow()
 
     private var logCounter = 0L
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
@@ -88,6 +101,10 @@ object RobotStateStore {
         if (status != null) _runStatus.value = status
         if (step != null) _currentStep.value = step
         if (detail != null) _statusDetail.value = detail
+    }
+
+    fun setLastVoiceAnnouncement(text: String) {
+        _lastVoiceAnnouncement.value = text
     }
 
     fun incrementSessionCompleted() {
@@ -114,5 +131,9 @@ object RobotStateStore {
 
     fun sendCommand(command: RobotCommand) {
         _commands.tryEmit(command)
+    }
+
+    fun sendVoiceRequest(request: VoiceActionRequest) {
+        _voiceRequests.tryEmit(request)
     }
 }

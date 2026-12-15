@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SmartToy
@@ -68,6 +70,7 @@ fun ConsoleTab(
     state: RobotDashboardUiState,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenChromePrSocial: () -> Unit,
+    onOpenVoiceCommand: () -> Unit,
     onStart: () -> Unit,
     onPause: () -> Unit,
     onStop: () -> Unit,
@@ -193,6 +196,40 @@ fun ConsoleTab(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
+                        if (state.config.voiceEnabled && state.lastVoiceAnnouncement.isNotBlank()) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = EmberOrange.copy(alpha = 0.12f),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    EmberOrange.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("voice_announcement_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                        contentDescription = "Feo vocal",
+                                        tint = EmberOrange,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = state.lastVoiceAnnouncement,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
                         // Metrics strip
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -314,6 +351,19 @@ fun ConsoleTab(
                                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Ouvrir pr.social/tasks dans Chrome")
+                            }
+
+                            OutlinedButton(
+                                onClick = onOpenVoiceCommand,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("voice_command_button"),
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Icon(Icons.Rounded.Mic, contentDescription = null, tint = EmberOrange)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Baiko @ Feo (Commande vocale)")
                             }
                         }
                     }

@@ -15,6 +15,7 @@ import com.example.automation.RobotCommand
 import com.example.automation.RobotLogEntry
 import com.example.automation.RobotRunStatus
 import com.example.automation.RobotStateStore
+import com.example.automation.RobotVoiceEngine
 import com.example.automation.WorkflowStep
 import com.example.data.BrokenLinkAction
 import com.example.data.ReturnToChromeMode
@@ -38,6 +39,7 @@ data class RobotDashboardUiState(
     val runStatus: RobotRunStatus = RobotRunStatus.IDLE,
     val currentStep: WorkflowStep = WorkflowStep.IDLE,
     val statusDetail: String = "",
+    val lastVoiceAnnouncement: String = "",
     val sessionCompleted: Int = 0,
     val totalCompleted: Int = 0,
     val config: RobotConfig = RobotConfig(),
@@ -50,6 +52,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = RobotPreferencesRepository(application.applicationContext)
     private val systemAccessibilityEnabled = MutableStateFlow(false)
     private val installedAppsState = MutableStateFlow(InstalledAppsStatus())
+    private var previewVoiceEngine: RobotVoiceEngine? = null
 
     private val runtimeFlow = combine(
         RobotStateStore.isServiceConnected,
@@ -72,7 +75,8 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         repository.totalCompletedTasksFlow,
         repository.configFlow,
         RobotStateStore.logs,
-        installedAppsState
+        installedAppsState,
+        RobotStateStore.lastVoiceAnnouncement
     ) { values ->
         val runtime = values[0] as RuntimeSnapshot
         val sessionCount = values[1] as Int
@@ -81,12 +85,14 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         @Suppress("UNCHECKED_CAST")
         val logs = values[4] as List<RobotLogEntry>
         val apps = values[5] as InstalledAppsStatus
+        val lastAnnouncement = values[6] as String
 
         RobotDashboardUiState(
             isServiceEnabled = runtime.isEnabled,
             runStatus = runtime.status,
             currentStep = runtime.step,
             statusDetail = runtime.detail,
+            lastVoiceAnnouncement = lastAnnouncement,
             sessionCompleted = sessionCount,
             totalCompleted = totalCount,
             config = config,
@@ -187,6 +193,43 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                 if (show) RobotCommand.SHOW_OVERLAY else RobotCommand.HIDE_OVERLAY
             )
         }
+    }
+
+    fun updateVoiceEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateConfig { it.copy(voiceEnabled = enabled) }
+        }
+    }
+
+    fun updateUserDisplayName(name: String) {
+        viewModelScope.launch {
+            repository.updateConfig { it.copy(userDisplayName = name.take(40)) }
+        }
+    }
+
+    fun openVoiceCommandDialog(context: Context) {
+        val intent = Intent(context, VoiceCommandActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun testVoiceGreeting(context: Context) {
+        val engine = previewVoiceEngine ?: RobotVoiceEngine(context.applicationContext).also {
+            previewVoiceEngine = it
+        }
+        val activeName = uiState.value.config.userDisplayName.trim().ifBlank { "R'Nirina Marcel" }
+        engine.isVoiceEnabled = true
+        engine.speak(
+            text = "$activeName, vonona ny feo vocal ClickBot!",
+            dedupWindowMs = 200L
+        )
+    }
+
+    override fun onCleared() {
+        previewVoiceEngine?.shutdown()
+        previewVoiceEngine = null
+        super.onCleared()
     }
 
     fun openAccessibilitySettings(context: Context) {

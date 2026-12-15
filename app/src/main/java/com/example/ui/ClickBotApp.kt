@@ -134,6 +134,7 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                         state = state,
                         onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
                         onOpenChromePrSocial = { viewModel.openPrSocialInChrome(context) },
+                        onOpenVoiceCommand = { viewModel.openVoiceCommandDialog(context) },
                         onStart = { viewModel.startOrResume() },
                         onPause = { viewModel.pause() },
                         onStop = { viewModel.stop() },
@@ -149,13 +150,18 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                         onMaxTasksChange = viewModel::updateMaxTasksPerRun,
                         onReturnModeChange = viewModel::updateReturnToChromeMode,
                         onBrokenLinkActionChange = viewModel::updateBrokenLinkAction,
-                        onShowOverlayChange = viewModel::updateShowFloatingOverlay
+                        onShowOverlayChange = viewModel::updateShowFloatingOverlay,
+                        onVoiceEnabledChange = viewModel::updateVoiceEnabled,
+                        onUserDisplayNameChange = viewModel::updateUserDisplayName,
+                        onTestVoice = { viewModel.testVoiceGreeting(context) }
                     )
                     BottomTab.GUIDE -> SetupGuideTab(
                         isServiceEnabled = state.isServiceEnabled,
+                        userDisplayName = state.config.userDisplayName,
                         onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
                         onOpenAppBatterySettings = { viewModel.openAppDetailsSettings(context) },
-                        onOpenChromePrSocial = { viewModel.openPrSocialInChrome(context) }
+                        onOpenChromePrSocial = { viewModel.openPrSocialInChrome(context) },
+                        onOpenVoiceCommand = { viewModel.openVoiceCommandDialog(context) }
                     )
                 }
             }

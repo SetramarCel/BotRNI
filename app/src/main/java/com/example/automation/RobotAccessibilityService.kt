@@ -30,6 +30,7 @@ class RobotAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var preferencesRepository: RobotPreferencesRepository
     private var overlayManager: FloatingOverlayManager? = null
+    private var voiceEngine: RobotVoiceEngine? = null
 
     private var currentConfig = RobotConfig()
     private var automationJob: Job? = null
@@ -41,13 +42,19 @@ class RobotAccessibilityService : AccessibilityService() {
     private var isStopRequested = false
 
     private var hasVisitedInstagramForCurrentTask = false
+    private var hasAnnouncedIgLoadingForCurrentTask = false
+    private var expectedInstagramUsername: String? = null
+    private var instagramEnteredAtMs = 0L
     private var lastActionTimeMs = 0L
+
+    private fun userName(): String = currentConfig.userDisplayName.ifBlank { "R'Nirina Marcel" }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         preferencesRepository = RobotPreferencesRepository(applicationContext)
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         overlayManager = FloatingOverlayManager(this, wm)
+        voiceEngine = RobotVoiceEngine(applicationContext)
 
         RobotStateStore.setServiceConnected(true)
         RobotStateStore.addLog("Service d'accessibilité connecté")
@@ -55,6 +62,7 @@ class RobotAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             preferencesRepository.configFlow.collect { config ->
                 currentConfig = config
+                voiceEngine?.isVoiceEnabled = config.voiceEnabled
                 overlayManager?.setVisible(config.showFloatingOverlay)
             }
         }
@@ -76,6 +84,12 @@ class RobotAccessibilityService : AccessibilityService() {
                 handleCommand(command)
             }
         }
+
+        serviceScope.launch {
+            RobotStateStore.voiceRequests.collect { request ->
+                handleVoiceActionRequest(request)
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -83,11 +97,13 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        stopAutomation("Service interrompu par le système")
+        stopAutomation("Service interrompu par le système", speakStop = false)
     }
 
     override fun onDestroy() {
-        stopAutomation("Service arrêté")
+        stopAutomation("Service arrêté", speakStop = false)
+        voiceEngine?.shutdown()
+        voiceEngine = null
         overlayManager?.remove()
         overlayManager = null
         RobotStateStore.setServiceConnected(false)
@@ -99,9 +115,42 @@ class RobotAccessibilityService : AccessibilityService() {
         when (command) {
             RobotCommand.START_OR_RESUME -> startOrResumeAutomation()
             RobotCommand.PAUSE -> pauseAutomation()
-            RobotCommand.STOP -> stopAutomation("Arrêté par l'utilisateur")
+            RobotCommand.STOP -> stopAutomation("Arrêté par l'utilisateur", speakStop = true)
             RobotCommand.SHOW_OVERLAY -> overlayManager?.show()
             RobotCommand.HIDE_OVERLAY -> overlayManager?.remove()
+        }
+    }
+
+    private fun handleVoiceActionRequest(request: VoiceActionRequest) {
+        serviceScope.launch {
+            val dm = resources.displayMetrics
+            when (request) {
+                VoiceActionRequest.GlobalBack -> {
+                    voiceEngine?.speak("${userName()}, miverina.", dedupWindowMs = 600L)
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                VoiceActionRequest.ScrollDown -> {
+                    voiceEngine?.speak("${userName()}, midina ambany.", dedupWindowMs = 600L)
+                    performGentleScrollDown(dm.widthPixels, dm.heightPixels)
+                }
+                VoiceActionRequest.OpenChrome -> {
+                    voiceEngine?.speak("${userName()}, manokatra Chrome.", dedupWindowMs = 600L)
+                    launchChrome()
+                }
+                is VoiceActionRequest.TapByText -> {
+                    val nodes = AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow)
+                    val match = AccessibilityNodeFinder.findNodeBySpokenText(nodes, request.targetQuery)
+                    if (match != null) {
+                        val label = match.combinedLabel.take(36)
+                        voiceEngine?.speak("${userName()}, manindry $label.", dedupWindowMs = 400L)
+                        RobotStateStore.addLog("Feo: manindry « $label »")
+                        tapSnapshot(match)
+                    } else {
+                        voiceEngine?.speak("${userName()}, tsy hitako eo ny hoe ${request.targetQuery}.", dedupWindowMs = 400L)
+                        RobotStateStore.addLog("Feo: tsy hita « ${request.targetQuery} »", isError = true)
+                    }
+                }
+            }
         }
     }
 
@@ -114,6 +163,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     detail = "Reprise en cours…"
                 )
                 RobotStateStore.addLog("Reprise du robot")
+                voiceEngine?.speak("${userName()}, manohy ny asa ny robot.", dedupWindowMs = 1000L)
             }
             return
         }
@@ -121,13 +171,17 @@ class RobotAccessibilityService : AccessibilityService() {
         isPaused = false
         isStopRequested = false
         hasVisitedInstagramForCurrentTask = false
+        hasAnnouncedIgLoadingForCurrentTask = false
+        expectedInstagramUsername = null
+        instagramEnteredAtMs = 0L
         RobotStateStore.resetSessionCompleted()
         RobotStateStore.updateState(
             status = RobotRunStatus.RUNNING,
             step = WorkflowStep.IDLE,
             detail = "Démarrage — analyse de l'écran…"
         )
-        RobotStateStore.addLog("Robot démarré")
+        RobotStateStore.addLog("Robot démarré (${userName()})")
+        voiceEngine?.speak("Salama ${userName()}, manomboka ny asa ny robot izao.", dedupWindowMs = 1000L)
 
         automationJob = serviceScope.launch {
             try {
@@ -140,6 +194,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     detail = "Erreur: ${e.message ?: "inconnue"}"
                 )
                 RobotStateStore.addLog("Erreur moteur: ${e.message}", isError = true)
+                voiceEngine?.speak("${userName()}, nisy olana kely ny robot.", dedupWindowMs = 1500L)
             }
         }
     }
@@ -152,13 +207,18 @@ class RobotAccessibilityService : AccessibilityService() {
                 detail = "En pause — appuyez ▶ Reprendre"
             )
             RobotStateStore.addLog("Robot mis en pause")
+            voiceEngine?.speak("Mijanona kely ny robot, ${userName()}.", dedupWindowMs = 1000L)
         }
     }
 
-    private fun stopAutomation(reason: String) {
+    private fun stopAutomation(reason: String, speakStop: Boolean = true) {
+        val wasActive = automationJob?.isActive == true
         isStopRequested = true
         isPaused = false
         hasVisitedInstagramForCurrentTask = false
+        hasAnnouncedIgLoadingForCurrentTask = false
+        expectedInstagramUsername = null
+        instagramEnteredAtMs = 0L
         automationJob?.cancel()
         automationJob = null
         RobotStateStore.updateState(
@@ -167,6 +227,9 @@ class RobotAccessibilityService : AccessibilityService() {
             detail = reason
         )
         RobotStateStore.addLog(reason)
+        if (speakStop && wasActive) {
+            voiceEngine?.speak("Najanona ny robot, ${userName()}.", dedupWindowMs = 1000L)
+        }
     }
 
     private suspend fun runWorkflowLoop() {
@@ -226,6 +289,9 @@ class RobotAccessibilityService : AccessibilityService() {
             // 1. Inside Instagram Lite / Instagram
             if (isInstagramPackage(pkg)) {
                 scrollAttemptsOnTaskList = 0
+                if (instagramEnteredAtMs == 0L) {
+                    instagramEnteredAtMs = System.currentTimeMillis()
+                }
                 val handled = handleInstagramScreen(nodes, screenHeight)
                 if (handled) {
                     waitingSinceMs = 0L
@@ -234,7 +300,9 @@ class RobotAccessibilityService : AccessibilityService() {
                 } else {
                     if (waitingSinceMs == 0L) waitingSinceMs = System.currentTimeMillis()
                     val elapsedSec = (System.currentTimeMillis() - waitingSinceMs) / 1000L
-                    val msg = "Attente chargement Instagram (${elapsedSec}s)…"
+                    val msg = expectedInstagramUsername?.let {
+                        "Chargement @$it (${elapsedSec}s)…"
+                    } ?: "Attente chargement Instagram (${elapsedSec}s)…"
                     RobotStateStore.updateState(
                         status = RobotRunStatus.WAITING_LOADING,
                         step = WorkflowStep.WAIT_AND_SUIVRE,
@@ -244,15 +312,25 @@ class RobotAccessibilityService : AccessibilityService() {
                         RobotStateStore.addLog("Chargement profil Instagram Lite…")
                         lastLoggedWaitingMsg = "ig_wait"
                     }
+                    if (!hasAnnouncedIgLoadingForCurrentTask) {
+                        hasAnnouncedIgLoadingForCurrentTask = true
+                        voiceEngine?.speak(
+                            "${userName()}, miandry ny chargement aloha vao manindry Suivre.",
+                            dedupWindowMs = 1500L,
+                            flushCurrent = false
+                        )
+                    }
 
                     if (elapsedSec >= currentConfig.loadingTimeoutSeconds) {
                         waitingSinceMs = 0L
                         handleBrokenInstagramProfile()
                     } else {
-                        delay(380L)
+                        delay(300L)
                     }
                     continue
                 }
+            } else {
+                instagramEnteredAtMs = 0L
             }
 
             // 2. Inside Chrome (or Samsung/default browser) on pr.social
@@ -264,6 +342,8 @@ class RobotAccessibilityService : AccessibilityService() {
                     lastLoggedWaitingMsg = ""
                     scrollAttemptsOnTaskList = 0
                     hasVisitedInstagramForCurrentTask = false
+                    hasAnnouncedIgLoadingForCurrentTask = false
+                    expectedInstagramUsername = null
 
                     val spotsTaken = AccessibilityNodeFinder.isAllSpotsTaken(nodes)
                     if (spotsTaken) {
@@ -273,6 +353,7 @@ class RobotAccessibilityService : AccessibilityService() {
                             detail = "Places déjà prises → Tâche suivante"
                         )
                         RobotStateStore.addLog("Places déjà prises — clic Tâche suivante")
+                        voiceEngine?.speak("Efa feno ny toerana, manindry Tâche suivante.", dedupWindowMs = 1200L)
                     } else {
                         RobotStateStore.incrementSessionCompleted()
                         preferencesRepository.incrementTotalCompletedTasks()
@@ -284,12 +365,16 @@ class RobotAccessibilityService : AccessibilityService() {
                             detail = "Vérifié (#$totalNow) → Tâche suivante"
                         )
                         RobotStateStore.addLog("Tâche #$totalNow validée — clic Tâche suivante")
+                        voiceEngine?.speak("Vita ny tâche, manindry Tâche suivante.", dedupWindowMs = 1200L)
                     }
 
                     humanDelay()
                     if (isStopRequested || isPaused) continue
-                    tapSnapshot(nextTaskBtn)
-                    waitForTransition(1100L)
+                    val freshNextBtn = AccessibilityNodeFinder.findNextTaskButton(
+                        AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow)
+                    ) ?: nextTaskBtn
+                    tapSnapshot(freshNextBtn)
+                    waitForTransition(700L)
                     continue
                 }
 
@@ -306,10 +391,14 @@ class RobotAccessibilityService : AccessibilityService() {
                         detail = "Clic : Vérifier mon abonnement"
                     )
                     RobotStateStore.addLog("Clic sur Vérifier mon abonnement")
+                    voiceEngine?.speak("Manindry Vérifier mon abonnement.", dedupWindowMs = 1200L)
 
                     humanDelay()
                     if (isStopRequested || isPaused) continue
-                    tapSnapshot(verifyBtn)
+                    val freshVerifyBtn = AccessibilityNodeFinder.findVerifySubscriptionButton(
+                        AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow)
+                    ) ?: verifyBtn
+                    tapSnapshot(freshVerifyBtn)
 
                     // Wait for pr.social server verification loading!
                     RobotStateStore.updateState(
@@ -323,6 +412,8 @@ class RobotAccessibilityService : AccessibilityService() {
                             AccessibilityNodeFinder.findInstagramTaskRow(nextNodes, screenHeight) != null
                     }
                     hasVisitedInstagramForCurrentTask = false
+                    hasAnnouncedIgLoadingForCurrentTask = false
+                    expectedInstagramUsername = null
                     continue
                 }
 
@@ -332,6 +423,9 @@ class RobotAccessibilityService : AccessibilityService() {
                     waitingSinceMs = 0L
                     lastLoggedWaitingMsg = ""
                     scrollAttemptsOnTaskList = 0
+                    hasAnnouncedIgLoadingForCurrentTask = false
+                    expectedInstagramUsername = AccessibilityNodeFinder.extractModalTargetUsername(nodes, screenHeight)
+                        ?: expectedInstagramUsername
 
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
@@ -339,10 +433,15 @@ class RobotAccessibilityService : AccessibilityService() {
                         detail = "Ouverture du lien www.instagram…"
                     )
                     RobotStateStore.addLog("Clic sur www.instagram")
+                    voiceEngine?.speak("Manokatra ny rohy Instagram.", dedupWindowMs = 1200L)
 
                     humanDelay()
                     if (isStopRequested || isPaused) continue
-                    val (tapX, tapY) = AccessibilityNodeFinder.safeInstagramLinkTapPoint(igLink, screenWidth)
+                    val freshIgLink = AccessibilityNodeFinder.findInstagramLinkNode(
+                        AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow)
+                    ) ?: igLink
+                    val (tapX, tapY) = AccessibilityNodeFinder.safeInstagramLinkTapPoint(freshIgLink, screenWidth)
+                    instagramEnteredAtMs = 0L
                     dispatchHumanTap(tapX, tapY)
 
                     // Wait for Instagram Lite to open
@@ -362,6 +461,8 @@ class RobotAccessibilityService : AccessibilityService() {
                     lastLoggedWaitingMsg = ""
                     scrollAttemptsOnTaskList = 0
                     hasVisitedInstagramForCurrentTask = false
+                    hasAnnouncedIgLoadingForCurrentTask = false
+                    expectedInstagramUsername = AccessibilityNodeFinder.extractModalTargetUsername(nodes, screenHeight)
 
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
@@ -369,22 +470,30 @@ class RobotAccessibilityService : AccessibilityService() {
                         detail = "Clic : Commencer la tâche"
                     )
                     RobotStateStore.addLog("Clic sur Commencer")
+                    voiceEngine?.speak("Manindry Commencer.", dedupWindowMs = 1200L)
 
                     humanDelay()
                     if (isStopRequested || isPaused) continue
-                    tapSnapshot(startBtn)
+                    val freshStartBtn = AccessibilityNodeFinder.findStartTaskButton(
+                        AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow)
+                    ) ?: startBtn
+                    tapSnapshot(freshStartBtn)
 
-                    // Wait for "www.instagram" link to load
+                    // Wait for "www.instagram" link or "Toutes les places sont prises" (early-retry if button stays untouched)
                     RobotStateStore.updateState(
                         status = RobotRunStatus.WAITING_LOADING,
                         step = WorkflowStep.OPEN_INSTAGRAM,
                         detail = "Attente chargement du lien Instagram…"
                     )
+                    val waitStarted = System.currentTimeMillis()
                     waitForNextScreenOrTimeout(timeoutMs = currentConfig.loadingTimeoutSeconds * 1000L) { nextNodes ->
-                        AccessibilityNodeFinder.findInstagramLinkNode(nextNodes) != null ||
+                        val progressed = AccessibilityNodeFinder.findInstagramLinkNode(nextNodes) != null ||
                             AccessibilityNodeFinder.findVerifySubscriptionButton(nextNodes) != null ||
                             AccessibilityNodeFinder.findNextTaskButton(nextNodes) != null ||
                             AccessibilityNodeFinder.isAllSpotsTaken(nextNodes)
+                        val stalledSameButton = (System.currentTimeMillis() - waitStarted) >= 3500L &&
+                            AccessibilityNodeFinder.findStartTaskButton(nextNodes) != null
+                        progressed || stalledSameButton
                     }
                     continue
                 }
@@ -396,6 +505,8 @@ class RobotAccessibilityService : AccessibilityService() {
                     lastLoggedWaitingMsg = ""
                     scrollAttemptsOnTaskList = 0
                     hasVisitedInstagramForCurrentTask = false
+                    hasAnnouncedIgLoadingForCurrentTask = false
+                    expectedInstagramUsername = null
 
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
@@ -403,10 +514,15 @@ class RobotAccessibilityService : AccessibilityService() {
                         detail = "Sélection : Abonnement sur Instagram"
                     )
                     RobotStateStore.addLog("Clic sur Abonnement sur Instagram")
+                    voiceEngine?.speak("Manindry Abonnement sur Instagram.", dedupWindowMs = 1200L)
 
                     humanDelay()
                     if (isStopRequested || isPaused) continue
-                    tapSnapshot(taskRow)
+                    val freshTaskRow = AccessibilityNodeFinder.findInstagramTaskRow(
+                        AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow),
+                        screenHeight
+                    ) ?: taskRow
+                    tapSnapshot(freshTaskRow)
 
                     // Wait for bottom sheet modal ("Commencer" or "Tâche suivante") to appear
                     RobotStateStore.updateState(
@@ -414,7 +530,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         step = WorkflowStep.TAP_COMMENCER,
                         detail = "Attente ouverture fenêtre tâche…"
                     )
-                    waitForNextScreenOrTimeout(timeoutMs = 10_000L) { nextNodes ->
+                    waitForNextScreenOrTimeout(timeoutMs = 4500L) { nextNodes ->
                         AccessibilityNodeFinder.findStartTaskButton(nextNodes) != null ||
                             AccessibilityNodeFinder.findInstagramLinkNode(nextNodes) != null ||
                             AccessibilityNodeFinder.findNextTaskButton(nextNodes) != null
@@ -477,28 +593,43 @@ class RobotAccessibilityService : AccessibilityService() {
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int
     ): Boolean {
-        // Check broken / unavailable profile first
-        if (AccessibilityNodeFinder.isInstagramProfileUnavailable(nodes)) {
+        val timeInIgMs = System.currentTimeMillis() - instagramEnteredAtMs
+        val targetMatches = expectedInstagramUsername?.let {
+            AccessibilityNodeFinder.isExpectedProfileVisible(nodes, it)
+        } ?: false
+
+        // Check broken / unavailable profile first (after brief settle)
+        if (timeInIgMs >= 900L && AccessibilityNodeFinder.isInstagramProfileUnavailable(nodes)) {
             RobotStateStore.addLog("Profil Instagram introuvable", isError = true)
             handleBrokenInstagramProfile()
             return true
         }
 
+        // Wait for the newly opened profile to settle before reading Follow / Following state,
+        // so we never act on the previous task's cached profile screen.
+        val profileSettled = targetMatches || timeInIgMs >= 2000L
+
         // Check if Follow ("Suivre") button is visible
         val followBtn = AccessibilityNodeFinder.findInstagramFollowButton(nodes, screenHeight)
         if (followBtn != null) {
+            if (!profileSettled) return false
+
             RobotStateStore.updateState(
                 status = RobotRunStatus.RUNNING,
                 step = WorkflowStep.WAIT_AND_SUIVRE,
                 detail = "Profil chargé — clic sur Suivre"
             )
             RobotStateStore.addLog("Clic sur Suivre (Instagram Lite)")
+            voiceEngine?.speak("${userName()}, manindry Suivre ao amin'ny Instagram.", dedupWindowMs = 1500L)
 
             humanDelay()
             if (isStopRequested || isPaused) return true
-            tapSnapshot(followBtn)
 
-            hasVisitedInstagramForCurrentTask = true
+            val freshFollowBtn = AccessibilityNodeFinder.findInstagramFollowButton(
+                AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow),
+                screenHeight
+            ) ?: followBtn
+            tapSnapshot(freshFollowBtn)
 
             // Wait like a human so Instagram registers the follow cleanly
             RobotStateStore.updateState(
@@ -509,20 +640,43 @@ class RobotAccessibilityService : AccessibilityService() {
             waitWithPauseSupport(currentConfig.followSettleDelayMs)
             if (isStopRequested || isPaused) return true
 
+            // Verify that "Suivre" actually changed; if still "Suivre", retry once!
+            val afterTapNodes = AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow)
+            val stillShowingSuivre = AccessibilityNodeFinder.findInstagramFollowButton(afterTapNodes, screenHeight)
+            if (stillShowingSuivre != null) {
+                RobotStateStore.addLog("Nouvel essai clic Suivre…")
+                if (!tryClickNodeOrParent(stillShowingSuivre.node)) {
+                    dispatchHumanTap(stillShowingSuivre.tapX, stillShowingSuivre.tapY)
+                }
+                waitWithPauseSupport(1500L)
+                if (isStopRequested || isPaused) return true
+            }
+
+            hasVisitedInstagramForCurrentTask = true
+            instagramEnteredAtMs = 0L
             returnToChrome()
             return true
         }
 
         // Check if already following ("Suivi(e)" / "Abonné(e)" / "Demandé(e)")
+        // CRITICAL: Never trust "already following" unless the expected @username is visible OR >= 3.8s elapsed!
         if (AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(nodes, screenHeight)) {
+            val safeToTrustAlreadyFollowing = (expectedInstagramUsername != null && targetMatches) ||
+                timeInIgMs >= 3800L
+            if (!safeToTrustAlreadyFollowing) {
+                return false
+            }
+
             RobotStateStore.updateState(
                 status = RobotRunStatus.RUNNING,
                 step = WorkflowStep.RETURN_TO_CHROME,
                 detail = "Déjà suivi — retour vers Chrome"
             )
             RobotStateStore.addLog("Déjà suivi — retour vers Chrome")
+            voiceEngine?.speak("${userName()}, efa narahina io ka miverina ao amin'ny Chrome.", dedupWindowMs = 1500L)
             hasVisitedInstagramForCurrentTask = true
-            waitWithPauseSupport(750L)
+            instagramEnteredAtMs = 0L
+            waitWithPauseSupport(700L)
             if (!isStopRequested && !isPaused) {
                 returnToChrome()
             }
@@ -533,6 +687,7 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun handleBrokenInstagramProfile() {
+        instagramEnteredAtMs = 0L
         when (currentConfig.brokenLinkAction) {
             BrokenLinkAction.PAUSE_AND_NOTIFY -> {
                 isPaused = true
@@ -540,9 +695,12 @@ class RobotAccessibilityService : AccessibilityService() {
                     status = RobotRunStatus.PAUSED,
                     detail = "Profil bloqué ou non chargé — robot en pause"
                 )
+                voiceEngine?.speak("${userName()}, tsy tafiditra ilay profil ka mijanona kely.", dedupWindowMs = 1500L)
             }
             BrokenLinkAction.CANCEL_AND_CONTINUE -> {
                 hasVisitedInstagramForCurrentTask = false
+                expectedInstagramUsername = null
+                voiceEngine?.speak("${userName()}, tsy mety misokatra ny profil, manafoana ny tâche.", dedupWindowMs = 1500L)
                 returnToChrome()
                 waitWithPauseSupport(1400L)
                 if (isStopRequested || isPaused) return
@@ -551,7 +709,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 if (cancelBtn != null) {
                     RobotStateStore.addLog("Annulation de la tâche bloquée")
                     tapSnapshot(cancelBtn)
-                    waitWithPauseSupport(1200L)
+                    waitWithPauseSupport(1000L)
                 }
             }
         }
@@ -564,11 +722,12 @@ class RobotAccessibilityService : AccessibilityService() {
             detail = "Retour vers Chrome (pr.social)…"
         )
         RobotStateStore.addLog("Retour vers Chrome")
+        voiceEngine?.speak("Miverina ao amin'ny Chrome.", dedupWindowMs = 2000L)
 
         when (currentConfig.returnToChromeMode) {
             ReturnToChromeMode.DIRECT_LAUNCH -> {
                 launchChrome()
-                waitWithPauseSupport(1200L)
+                waitWithPauseSupport(1100L)
                 val currentPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
                 if (!isBrowserPackage(currentPkg)) {
                     switchViaRecentsFallback()
@@ -589,11 +748,11 @@ class RobotAccessibilityService : AccessibilityService() {
         val chromeCard = AccessibilityNodeFinder.findChromeInRecents(recentsNodes)
         if (chromeCard != null) {
             tapSnapshot(chromeCard)
-            waitWithPauseSupport(1000L)
+            waitWithPauseSupport(900L)
         } else {
             // Fallback to direct Chrome resume if card wasn't exposed by OEM launcher
             launchChrome()
-            waitWithPauseSupport(1100L)
+            waitWithPauseSupport(1000L)
         }
     }
 
@@ -621,7 +780,7 @@ class RobotAccessibilityService : AccessibilityService() {
             if (isInstagramPackage(pkg)) return
             val nodes = AccessibilityNodeFinder.collectVisibleNodes(root)
             if (AccessibilityNodeFinder.findAppChooserInstagram(nodes) != null) return
-            delay(300L)
+            delay(250L)
         }
     }
 
@@ -630,13 +789,13 @@ class RobotAccessibilityService : AccessibilityService() {
         predicate: (List<ScreenNodeSnapshot>) -> Boolean
     ) {
         val deadline = System.currentTimeMillis() + timeoutMs
-        delay(550L)
+        delay(250L)
         while (System.currentTimeMillis() < deadline && !isStopRequested) {
-            while (isPaused && !isStopRequested) delay(150L)
+            while (isPaused && !isStopRequested) delay(120L)
             if (isStopRequested) return
             val nodes = AccessibilityNodeFinder.collectVisibleNodes(rootInActiveWindow)
             if (predicate(nodes)) return
-            delay(350L)
+            delay(250L)
         }
     }
 

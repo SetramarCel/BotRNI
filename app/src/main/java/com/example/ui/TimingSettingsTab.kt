@@ -12,12 +12,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -46,6 +54,9 @@ fun TimingSettingsTab(
     onReturnModeChange: (ReturnToChromeMode) -> Unit,
     onBrokenLinkActionChange: (BrokenLinkAction) -> Unit,
     onShowOverlayChange: (Boolean) -> Unit,
+    onVoiceEnabledChange: (Boolean) -> Unit,
+    onUserDisplayNameChange: (String) -> Unit,
+    onTestVoice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -53,6 +64,79 @@ fun TimingSettingsTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.testTag("voice_settings_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.RecordVoiceOver,
+                            contentDescription = null,
+                            tint = EmberOrange,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Feo Vocal & Baiko",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Feo vocal active automatiquement",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Mitonona ny anaranao rehefa manomboka sy miandry « Suivre », ary manazava izay bokotra tsindriny.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = config.voiceEnabled,
+                            onCheckedChange = onVoiceEnabledChange,
+                            modifier = Modifier.testTag("toggle_voice_enabled")
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = config.userDisplayName,
+                        onValueChange = onUserDisplayNameChange,
+                        label = { Text("Anarana tononina (Nom vocal)") },
+                        placeholder = { Text("R'Nirina Marcel") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("user_display_name_input")
+                    )
+
+                    FilledTonalButton(
+                        onClick = onTestVoice,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("test_voice_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Andramo ny feo (Tester)")
+                    }
+                }
+            }
+        }
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,
