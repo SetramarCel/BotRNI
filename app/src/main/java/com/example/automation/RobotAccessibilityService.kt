@@ -174,7 +174,7 @@ class RobotAccessibilityService : AccessibilityService() {
         )
         RobotStateStore.addLog("Robot démarré (${userName()})")
         voiceEngine?.speak(
-            text = "${userName()} no nanao ity application ity, ary tsy azo amidy izy io.",
+            text = "${userName()} a créé cette application, et elle n'est pas à vendre.",
             dedupWindowMs = 800L
         )
 
@@ -226,8 +226,8 @@ class RobotAccessibilityService : AccessibilityService() {
     private suspend fun waitForOpeningNoticeIfEnabled() {
         if (!currentConfig.voiceEnabled) return
         // Give TTS time to start & speak the creator / non-commercial notice before clicking anything
-        waitWithPauseSupport(750L)
-        val deadline = System.currentTimeMillis() + 3400L
+        waitWithPauseSupport(450L)
+        val deadline = System.currentTimeMillis() + 2800L
         while (System.currentTimeMillis() < deadline && !isStopRequested) {
             if (isPaused) {
                 delay(120L)

@@ -100,7 +100,7 @@ fun TimingSettingsTab(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "Mitonona ny anaranao alohan'ny hanombohan'ny robot hoe ianao no nanao ny application ary tsy azo amidy izy io.",
+                                text = "Annonce en français avant le démarrage : « [Nom] a créé cette application, et elle n'est pas à vendre. »",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

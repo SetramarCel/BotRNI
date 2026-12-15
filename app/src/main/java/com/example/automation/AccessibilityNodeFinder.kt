@@ -160,17 +160,33 @@ object AccessibilityNodeFinder {
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int
     ): String? {
-        val compteRowTop = nodes.firstOrNull { snap ->
+        // Only inspect nodes inside the open modal (between "En cours" / "Ouvrez le profil" and "RÉCOMPENSE" / "COMPTE")
+        val recompenseTop = nodes.firstOrNull { snap ->
             val l = snap.combinedLabel.uppercase()
             l == "COMPTE" || l.startsWith("COMPTE ") || l.contains("RÉCOMPENSE") || l.contains("RECOMPENSE")
-        }?.bounds?.top ?: (screenHeight * 0.55f).toInt()
+        }?.bounds?.top
 
-        val maxTop = minOf(compteRowTop, (screenHeight * 0.55f).toInt())
-        val orderedNodes = nodes
-            .filter { it.bounds.top < maxTop }
-            .sortedBy { it.bounds.top }
+        val enCoursNode = nodes.firstOrNull { snap ->
+            val l = snap.combinedLabel.trim()
+            l.equals("En cours", ignoreCase = true) ||
+                l.startsWith("En cours ", ignoreCase = true) ||
+                l.contains("En cours @", ignoreCase = true)
+        }
 
-        for (snap in orderedNodes) {
+        val modalAnchorTop = enCoursNode?.let { (it.bounds.top - (screenHeight * 0.04f).toInt()).coerceAtLeast(0) }
+            ?: recompenseTop?.let { (it - (screenHeight * 0.16f).toInt()).coerceAtLeast(0) }
+            ?: return null
+
+        val modalMaxBottom = recompenseTop ?: (modalAnchorTop + (screenHeight * 0.18f).toInt())
+
+        // Prefer the @username closest above RÉCOMPENSE/COMPTE (or aligned with "En cours"), never background handles above modal
+        val candidates = nodes
+            .filter { snap ->
+                snap.bounds.top >= modalAnchorTop && snap.bounds.top < modalMaxBottom
+            }
+            .sortedByDescending { it.bounds.top }
+
+        for (snap in candidates) {
             val label = snap.combinedLabel.trim()
             if (label.contains("COMPTE", ignoreCase = true)) continue
             val match = usernameRegex.find(label) ?: continue
@@ -192,8 +208,8 @@ object AccessibilityNodeFinder {
     ): Boolean {
         val needle = expectedUsername.trim().removePrefix("@").lowercase()
         if (needle.isEmpty()) return false
-        val maxProfileHeaderBottom = (screenHeight * 0.48f).toInt()
-        val topBarBottom = (screenHeight * 0.16f).toInt()
+        val maxProfileHeaderBottom = (screenHeight * 0.54f).toInt()
+        val topBarBottom = (screenHeight * 0.18f).toInt()
 
         return nodes.any { snap ->
             if (snap.bounds.top > maxProfileHeaderBottom) return@any false
@@ -211,7 +227,7 @@ object AccessibilityNodeFinder {
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int
     ): Int {
-        val minY = (screenHeight * 0.25f).toInt()
+        val minY = (screenHeight * 0.30f).toInt()
         return nodes
             .filter { it.bounds.top >= minY }
             .firstOrNull { snap ->
@@ -222,7 +238,7 @@ object AccessibilityNodeFinder {
                     l.contains("discover people") ||
                     l.contains("membres similaires") ||
                     l == "suggestions"
-            }?.bounds?.top ?: (screenHeight * 0.58f).toInt()
+            }?.bounds?.top ?: (screenHeight * 0.68f).toInt()
     }
 
     private fun findProfileMessageButton(
@@ -230,7 +246,7 @@ object AccessibilityNodeFinder {
         screenHeight: Int
     ): ScreenNodeSnapshot? {
         val minTop = (screenHeight * 0.20f).toInt()
-        val maxBottom = (screenHeight * 0.58f).toInt()
+        val maxBottom = (screenHeight * 0.68f).toInt()
         return nodes.firstOrNull { snap ->
             val t = snap.text.trim().lowercase()
             val d = snap.contentDesc.trim().lowercase()
@@ -247,7 +263,7 @@ object AccessibilityNodeFinder {
     ): ScreenNodeSnapshot? {
         val minTop = (screenHeight * 0.20f).toInt()
         val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight)
-        val maxBottom = minOf((screenHeight * 0.58f).toInt(), suggestionTop)
+        val maxBottom = minOf((screenHeight * 0.68f).toInt(), suggestionTop)
         val messageBtn = findProfileMessageButton(nodes, screenHeight)
 
         return nodes
@@ -280,7 +296,7 @@ object AccessibilityNodeFinder {
     ): Boolean {
         val minTop = (screenHeight * 0.20f).toInt()
         val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight)
-        val maxBottom = minOf((screenHeight * 0.58f).toInt(), suggestionTop)
+        val maxBottom = minOf((screenHeight * 0.68f).toInt(), suggestionTop)
         val messageBtn = findProfileMessageButton(nodes, screenHeight)
 
         return nodes.any { snap ->

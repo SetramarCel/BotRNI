@@ -183,7 +183,7 @@ fun SetupGuideTab(
                 title = "Feo fampidirana & Baiko amin'ny feo",
                 done = false,
                 instructions = listOf(
-                    "Alohan'ny hanombohan'ny robot ihany izy no miteny hoe: « $activeName no nanao ity application ity, ary tsy azo amidy izy io » — mangina izy mandritra ny asa.",
+                    "Alohan'ny hanombohan'ny robot ihany izy no miteny amin'ny teny frantsay hoe : « $activeName a créé cette application, et elle n'est pas à vendre. » — mangina izy mandritra ny asa.",
                     "Raha hibaiko ny robot amin'ny feo, tsindrio « 🎙 Feo » eo amin'ny panneau flottant (na eto ambany), dia omeo alalana ny Mikrô (Microphone) amin'ny voalohany.",
                     "Baiko azo tenenina : « Démarrer / Alefa », « Pause », « Stop / Ajanony », « Tsindrio <anarana bokotra> », « Midina », « Miverena »."
                 )
