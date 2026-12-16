@@ -138,15 +138,17 @@ class RobotAccessibilityService : AccessibilityService() {
                     performGlobalAction(GLOBAL_ACTION_BACK)
                 }
                 VoiceActionRequest.ScrollDown -> {
-                    performGentleScrollDown(dm.widthPixels, dm.heightPixels)
+                    val (realW, realH) = getRealScreenSize()
+                    performGentleScrollDown(realW, realH)
                 }
                 VoiceActionRequest.OpenChrome -> {
                     launchChrome()
                 }
                 VoiceActionRequest.RefreshPage -> {
+                    val (realW, realH) = getRealScreenSize()
                     val nodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
                     RobotStateStore.addLog("Feo: manavao (actualiser) ny pejy")
-                    refreshPrSocialInChrome(nodes, dm.widthPixels, dm.heightPixels, wasScrolledDown = true)
+                    refreshPrSocialInChrome(nodes, realW, realH, wasScrolledDown = true)
                 }
                 is VoiceActionRequest.TapByText -> {
                     val nodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
@@ -297,8 +299,7 @@ class RobotAccessibilityService : AccessibilityService() {
             val pkg = root?.packageName?.toString().orEmpty()
             val nodes = AccessibilityNodeFinder.collectVisibleNodes(root)
             val dm = resources.displayMetrics
-            val screenWidth = dm.widthPixels
-            val screenHeight = dm.heightPixels
+            val (screenWidth, screenHeight) = getRealScreenSize()
 
             // 0. Check if Android opened an "Ouvrir avec" chooser for Instagram Lite
             val chooserTarget = AccessibilityNodeFinder.findAppChooserInstagram(nodes)
@@ -423,7 +424,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     }
                     sameChromeActionAttempts++
                     val isRetryAttempt = sameChromeActionAttempts > 1
-                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 0)
 
                     val spotsTaken = AccessibilityNodeFinder.isAllSpotsTaken(nodes)
                     if (spotsTaken) {
@@ -484,7 +485,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     }
                     sameChromeActionAttempts++
                     val isRetryAttempt = sameChromeActionAttempts > 1
-                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 0)
 
                     val verifyLabel = verifyBtn.combinedLabel.ifBlank { "Vérifier" }
                     RobotStateStore.updateState(
@@ -555,7 +556,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     }
                     sameChromeActionAttempts++
                     val isRetryAttempt = sameChromeActionAttempts > 1
-                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 0)
 
                     val taskBadge = if (currentTaskKind == InstagramTaskKind.LIKE) "J'aime" else "Suivre"
                     RobotStateStore.updateState(
@@ -625,7 +626,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     }
                     sameChromeActionAttempts++
                     val isRetryAttempt = sameChromeActionAttempts > 1
-                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 0)
 
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
@@ -706,7 +707,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     }
                     sameChromeActionAttempts++
                     val isRetryAttempt = sameChromeActionAttempts > 1
-                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 0)
 
                     val taskTitle = if (currentTaskKind == InstagramTaskKind.LIKE) {
                         "J'aime sur Instagram"
@@ -770,7 +771,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         density = dm.density,
                         soldeTab = soldeTab,
                         tachesTab = tachesTab,
-                        preferDomClick = (soldeTachesCycleCount % 2 == 1)
+                        preferDomClick = (soldeTachesCycleCount % 2 == 0)
                     )
                     scrollAttemptsOnTaskList = 0
                     refreshAttemptsOnTaskList = 0
@@ -1346,18 +1347,11 @@ class RobotAccessibilityService : AccessibilityService() {
             succeeded = tryClickNodeOrParent(node)
         }
 
-        if (!succeeded && coveredByOverlay && paddedOverlay != null && bounds != null) {
-            val altPoint = findUnoccludedPoint(bounds, paddedOverlay)
-            if (altPoint != null && dispatchHumanTap(altPoint.first, altPoint.second)) {
-                succeeded = true
-            }
-        }
-
         if (!succeeded && coveredByOverlay) {
-            // Briefly pass touches through overlay so the pixel underneath gets a real touch gesture
+            // Briefly pass touches through overlay so the pixel underneath gets the exact center touch gesture
             overlayManager?.setTemporaryPassthrough(true)
             try {
-                delay(110L)
+                delay(145L)
                 succeeded = dispatchHumanTap(rawX, rawY)
             } finally {
                 overlayManager?.setTemporaryPassthrough(false)
@@ -1393,30 +1387,32 @@ class RobotAccessibilityService : AccessibilityService() {
         return succeeded
     }
 
-    private fun findUnoccludedPoint(
-        bounds: android.graphics.Rect,
-        overlay: android.graphics.Rect
-    ): Pair<Int, Int>? {
-        val w = bounds.width()
-        val h = bounds.height()
-        val candidates = listOf(
-            bounds.left + (w * 0.15f).toInt() to bounds.centerY(),
-            bounds.right - (w * 0.15f).toInt() to bounds.centerY(),
-            bounds.left + (w * 0.25f).toInt() to bounds.centerY(),
-            bounds.right - (w * 0.25f).toInt() to bounds.centerY(),
-            bounds.centerX() to bounds.top + (h * 0.20f).toInt(),
-            bounds.centerX() to bounds.bottom - (h * 0.20f).toInt(),
-            bounds.left + (w * 0.12f).toInt() to bounds.top + (h * 0.25f).toInt(),
-            bounds.right - (w * 0.12f).toInt() to bounds.bottom - (h * 0.25f).toInt()
-        )
-        return candidates.firstOrNull { (x, y) ->
-            bounds.contains(x, y) && !overlay.contains(x, y)
+
+    private fun getRealScreenSize(): Pair<Int, Int> {
+        val wm = getSystemService(WINDOW_SERVICE) as? WindowManager
+        if (wm != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val b = wm.maximumWindowMetrics.bounds
+                if (b.width() > 0 && b.height() > 0) {
+                    return b.width() to b.height()
+                }
+            } else {
+                val realMetrics = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                wm.defaultDisplay?.getRealMetrics(realMetrics)
+                if (realMetrics.widthPixels > 0 && realMetrics.heightPixels > 0) {
+                    return realMetrics.widthPixels to realMetrics.heightPixels
+                }
+            }
         }
+        val dm = resources.displayMetrics
+        return dm.widthPixels to dm.heightPixels
     }
 
     private fun tryClickNodeOrParent(node: AccessibilityNodeInfo?): Boolean {
-        val maxStrictHeight = (resources.displayMetrics.heightPixels * 0.36f).toInt()
-        val maxFallbackHeight = (resources.displayMetrics.heightPixels * 0.14f).toInt()
+        val (_, realHeight) = getRealScreenSize()
+        val maxStrictHeight = (realHeight * 0.36f).toInt()
+        val maxFallbackHeight = (realHeight * 0.14f).toInt()
         val rect = android.graphics.Rect()
 
         // Pass 1: strictly target truly clickable nodes (avoid non-clickable Chrome wrapper divs)
@@ -1456,12 +1452,13 @@ class RobotAccessibilityService : AccessibilityService() {
 
     private suspend fun dispatchHumanTap(rawX: Int, rawY: Int): Boolean {
         val dm = resources.displayMetrics
+        val (realW, realH) = getRealScreenSize()
         val jitterPx = (2 * dm.density).toInt().coerceAtLeast(1)
-        val x = (rawX + Random.nextInt(-jitterPx, jitterPx + 1)).coerceIn(12, dm.widthPixels - 12)
-        val y = (rawY + Random.nextInt(-jitterPx, jitterPx + 1)).coerceIn(12, dm.heightPixels - 12)
+        val x = (rawX + Random.nextInt(-jitterPx, jitterPx + 1)).coerceIn(8, realW - 8)
+        val y = (rawY + Random.nextInt(-jitterPx, jitterPx + 1)).coerceIn(8, realH - 8)
 
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        val duration = Random.nextLong(55L, 90L)
+        val duration = Random.nextLong(65L, 100L)
         val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 

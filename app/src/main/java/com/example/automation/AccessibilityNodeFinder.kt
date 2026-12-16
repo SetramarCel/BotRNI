@@ -28,8 +28,14 @@ object AccessibilityNodeFinder {
     private const val MAX_DEPTH = 80
     private const val MAX_NODES = 3000
 
+    private val whitespaceRegex = Regex("\\s+")
+
     private fun norm(s: String): String =
-        s.replace('’', '\'').replace('‘', '\'').trim()
+        s.replace('’', '\'')
+            .replace('‘', '\'')
+            .replace('\u00A0', ' ')
+            .replace(whitespaceRegex, " ")
+            .trim()
 
     fun collectVisibleNodes(root: AccessibilityNodeInfo?): List<ScreenNodeSnapshot> {
         if (root == null) return emptyList()
@@ -151,7 +157,9 @@ object AccessibilityNodeFinder {
                 l.contains("vérifier le j'aime") ||
                 l.contains("verifier le j'aime") ||
                 l.contains("vérifier la tâche") ||
-                l.contains("verifier la tache")
+                l.contains("verifier la tache") ||
+                l == "vérifier" ||
+                l == "verifier"
         }
     }
 
@@ -169,6 +177,7 @@ object AccessibilityNodeFinder {
         return nodes.pickTightestMatch { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             l.length <= 48 &&
+                !l.startsWith("@") &&
                 l.contains("commencer") &&
                 !l.contains("commencer dans") &&
                 !l.contains("commencée") &&
@@ -225,14 +234,14 @@ object AccessibilityNodeFinder {
         targetTab: String,
         screenHeight: Int
     ): ScreenNodeSnapshot? {
-        val minTop = (screenHeight * 0.76f).toInt()
-        val maxBottom = (screenHeight * 0.96f).toInt()
+        val minTop = (screenHeight * 0.74f).toInt()
+        val maxBottom = (screenHeight * 0.98f).toInt()
         val wantSolde = targetTab.equals("solde", ignoreCase = true)
 
         return nodes
             .filter { snap ->
                 if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@filter false
-                if (snap.bounds.width() < 20 || snap.bounds.height() !in 12..(screenHeight * 0.20f).toInt()) {
+                if (snap.bounds.width() < 20 || snap.bounds.height() !in 10..(screenHeight * 0.22f).toInt()) {
                     return@filter false
                 }
                 val t = norm(snap.text).lowercase()
