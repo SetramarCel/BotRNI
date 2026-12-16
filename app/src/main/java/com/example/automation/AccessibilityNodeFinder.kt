@@ -348,14 +348,20 @@ object AccessibilityNodeFinder {
             .firstOrNull()
         if (directTask != null) return directTask
 
-        // If the Instagram filter section (Type / Tri dropdowns) is already expanded, there are simply 0 tasks.
-        val isFilterBarExpanded = nodes.any { snap ->
+        // If the list/filter section or empty-state notice is already open, do not click category headers when no Follow/Like row exists.
+        val isFilterOrListShown = nodes.any { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             snap.bounds.top in minTop..maxBottom &&
                 (l == "type" || l == "tri" || l.startsWith("type ") || l.startsWith("tri ") ||
-                    l == "tous" || l.contains("les mieux pa"))
+                    l == "tous" || l.contains("les mieux pa") ||
+                    l.contains("associer un compte") ||
+                    l.contains("autres réseaux") ||
+                    l.contains("autres reseaux") ||
+                    l.contains("c'est tout pour l'instant") ||
+                    l.contains("commentaire") ||
+                    l.contains("0 tâche") || l.contains("0 tache") || l.contains("0 task"))
         }
-        if (isFilterBarExpanded) return null
+        if (isFilterOrListShown || isNoTasksAvailable(nodes)) return null
 
         // Fallback: pr.social/tasks collapsed category card ("Instagram" + ">0 tâches")
         val igHeaders = nodes.filter { snap ->

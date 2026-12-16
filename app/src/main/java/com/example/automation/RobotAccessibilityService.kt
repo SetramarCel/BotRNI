@@ -47,6 +47,8 @@ class RobotAccessibilityService : AccessibilityService() {
     private var expectedInstagramUsername: String? = null
     private var currentTaskKind: InstagramTaskKind = InstagramTaskKind.FOLLOW
     private var instagramEnteredAtMs = 0L
+    private var returnedToChromeAtMs = 0L
+    private var hasWaitedPostFollowVerifyDelay = false
     private var lastActionTimeMs = 0L
     private var consecutiveFailedTaps = 0
     @Volatile
@@ -185,6 +187,8 @@ class RobotAccessibilityService : AccessibilityService() {
         expectedInstagramUsername = null
         currentTaskKind = InstagramTaskKind.FOLLOW
         instagramEnteredAtMs = 0L
+        returnedToChromeAtMs = 0L
+        hasWaitedPostFollowVerifyDelay = false
         consecutiveFailedTaps = 0
         RobotStateStore.resetSessionCompleted()
         RobotStateStore.updateState(
@@ -228,6 +232,8 @@ class RobotAccessibilityService : AccessibilityService() {
         expectedInstagramUsername = null
         currentTaskKind = InstagramTaskKind.FOLLOW
         instagramEnteredAtMs = 0L
+        returnedToChromeAtMs = 0L
+        hasWaitedPostFollowVerifyDelay = false
         if (speakStop) {
             voiceEngine?.stopSpeaking()
         }
@@ -416,6 +422,8 @@ class RobotAccessibilityService : AccessibilityService() {
                     refreshAttemptsOnTaskList = 0
                     hasVisitedInstagramForCurrentTask = false
                     expectedInstagramUsername = null
+                    returnedToChromeAtMs = 0L
+                    hasWaitedPostFollowVerifyDelay = false
                     currentTaskKind = InstagramTaskKind.FOLLOW
 
                     if (lastChromeActionKey != "next_task") {
@@ -456,7 +464,7 @@ class RobotAccessibilityService : AccessibilityService() {
 
                     if (isStopRequested || isPaused) continue
                     val freshNextBtn = AccessibilityNodeFinder.findNextTaskButton(
-                        AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                        collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight)
                     ) ?: nextTaskBtn
                     if (isRetryAttempt) {
                         RobotStateStore.addLog("Chrome: nouvel essai clic Tâche suivante")
@@ -488,6 +496,28 @@ class RobotAccessibilityService : AccessibilityService() {
                     val preferDomClick = (sameChromeActionAttempts % 2 == 0)
 
                     val verifyLabel = verifyBtn.combinedLabel.ifBlank { "Vérifier" }
+                    val isFollowVerify = currentTaskKind == InstagramTaskKind.FOLLOW ||
+                        verifyLabel.contains("abonnement", ignoreCase = true)
+                    if (isFollowVerify && !hasWaitedPostFollowVerifyDelay) {
+                        val sinceReturnMs = if (returnedToChromeAtMs > 0L) {
+                            System.currentTimeMillis() - returnedToChromeAtMs
+                        } else {
+                            0L
+                        }
+                        val remainingWaitMs = (2000L - sinceReturnMs).coerceIn(0L, 2000L)
+                        if (remainingWaitMs > 0L) {
+                            RobotStateStore.updateState(
+                                status = RobotRunStatus.WAITING_LOADING,
+                                step = WorkflowStep.TAP_VERIFIER,
+                                detail = "Miandry 2s alohan'ny Vérifier…"
+                            )
+                            RobotStateStore.addLog("Miandry 2s ao pr.social alohan'ny Vérifier…")
+                            waitWithPauseSupport(remainingWaitMs)
+                            if (isStopRequested || isPaused) continue
+                        }
+                        hasWaitedPostFollowVerifyDelay = true
+                    }
+
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
                         step = WorkflowStep.TAP_VERIFIER,
@@ -500,7 +530,7 @@ class RobotAccessibilityService : AccessibilityService() {
 
                     if (isStopRequested || isPaused) continue
                     val freshVerifyBtn = AccessibilityNodeFinder.findVerifySubscriptionButton(
-                        AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                        collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight)
                     ) ?: verifyBtn
                     tapSnapshot(freshVerifyBtn, preferNodeClickFirst = preferDomClick)
 
@@ -522,13 +552,15 @@ class RobotAccessibilityService : AccessibilityService() {
                             AccessibilityNodeFinder.findVerifySubscriptionButton(nextNodes) != null
                         progressed || stalledUntouched
                     }
-                    val postVerifyNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                    val postVerifyNodes = collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight)
                     val stillSameVerifyBtn = AccessibilityNodeFinder.findVerifySubscriptionButton(postVerifyNodes) != null &&
                         AccessibilityNodeFinder.findNextTaskButton(postVerifyNodes) == null &&
                         !AccessibilityNodeFinder.isAllSpotsTaken(postVerifyNodes)
                     if (!stillSameVerifyBtn || sameChromeActionAttempts >= 5) {
                         hasVisitedInstagramForCurrentTask = false
                         expectedInstagramUsername = null
+                        returnedToChromeAtMs = 0L
+                        hasWaitedPostFollowVerifyDelay = false
                     }
                     continue
                 }
@@ -582,7 +614,7 @@ class RobotAccessibilityService : AccessibilityService() {
 
                     if (isStopRequested || isPaused) continue
                     val freshIgLink = AccessibilityNodeFinder.findInstagramLinkNode(
-                        AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                        collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight)
                     ) ?: igLink
                     val (tapX, tapY) = AccessibilityNodeFinder.safeInstagramLinkTapPoint(freshIgLink, screenWidth)
                     instagramEnteredAtMs = 0L
@@ -640,7 +672,7 @@ class RobotAccessibilityService : AccessibilityService() {
 
                     if (isStopRequested || isPaused) continue
                     val freshStartBtn = AccessibilityNodeFinder.findStartTaskButton(
-                        AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                        collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight)
                     ) ?: startBtn
                     tapSnapshot(freshStartBtn, preferNodeClickFirst = preferDomClick)
 
@@ -695,6 +727,8 @@ class RobotAccessibilityService : AccessibilityService() {
                     countedNextTaskScreen = false
                     hasVisitedInstagramForCurrentTask = false
                     expectedInstagramUsername = null
+                    returnedToChromeAtMs = 0L
+                    hasWaitedPostFollowVerifyDelay = false
                     currentTaskKind = if (taskRow.combinedLabel.replace('’', '\'').contains("j'aime", ignoreCase = true)) {
                         InstagramTaskKind.LIKE
                     } else {
@@ -726,7 +760,7 @@ class RobotAccessibilityService : AccessibilityService() {
 
                     if (isStopRequested || isPaused) continue
                     val freshTaskRow = AccessibilityNodeFinder.findInstagramTaskRow(
-                        AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow()),
+                        collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight),
                         screenHeight
                     ) ?: taskRow
                     tapSnapshot(freshTaskRow, preferNodeClickFirst = preferDomClick)
@@ -747,7 +781,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     continue
                 }
 
-                // Nothing matched yet on pr.social -> fast continuous Solde <-> Tâches refresh when no tasks are available!
+                // Nothing matched yet on pr.social -> continuous endless Solde <-> Tâches refresh until Follow/Like appears!
                 if (waitingSinceMs == 0L) waitingSinceMs = System.currentTimeMillis()
                 val elapsedMs = System.currentTimeMillis() - waitingSinceMs
                 val elapsedSec = elapsedMs / 1000L
@@ -756,14 +790,21 @@ class RobotAccessibilityService : AccessibilityService() {
                 val soldeTab = AccessibilityNodeFinder.findPrSocialBottomTab(nodes, "solde", screenHeight)
                 val tachesTab = AccessibilityNodeFinder.findPrSocialBottomTab(nodes, "taches", screenHeight)
 
-                if (!modalOpen && (soldeTab != null || tachesTab != null) && (noTasksText || elapsedMs >= 650L)) {
+                if (hasVisitedInstagramForCurrentTask && elapsedMs >= 2500L) {
+                    hasVisitedInstagramForCurrentTask = false
+                }
+
+                if ((!modalOpen || elapsedMs >= 3000L) &&
+                    (soldeTab != null || tachesTab != null) &&
+                    (noTasksText || elapsedMs >= 550L)
+                ) {
                     soldeTachesCycleCount++
                     RobotStateStore.updateState(
                         status = RobotRunStatus.WAITING_LOADING,
                         detail = "Tsy misy tâche — Solde ↔ Tâches (#$soldeTachesCycleCount)…"
                     )
                     if (soldeTachesCycleCount == 1 || soldeTachesCycleCount % 5 == 0) {
-                        RobotStateStore.addLog("Actualisation rapide Solde → Tâches (#$soldeTachesCycleCount)")
+                        RobotStateStore.addLog("Actualisation Solde → Tâches (#$soldeTachesCycleCount)")
                     }
                     refreshViaSoldeAndTachesInChrome(
                         screenWidth = screenWidth,
@@ -783,7 +824,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         detail = if (noTasksText) {
                             "Tsy misy tâche — mi-actualiser pr.social…"
                         } else {
-                            "Chrome (${nodes.size} nœuds) — miandry (${elapsedSec}s)…"
+                            "Chrome (${nodes.size} nœuds) — fikarohana tâche (${elapsedSec}s)…"
                         }
                     )
                     if (lastLoggedWaitingMsg != "chrome_wait" && elapsedMs >= 1200L) {
@@ -791,17 +832,20 @@ class RobotAccessibilityService : AccessibilityService() {
                         lastLoggedWaitingMsg = "chrome_wait"
                     }
 
-                    if (!modalOpen && !noTasksText && elapsedMs >= 1400L && scrollAttemptsOnTaskList < 1) {
+                    if (!modalOpen && !noTasksText && elapsedMs >= 1200L && scrollAttemptsOnTaskList < 1) {
                         scrollAttemptsOnTaskList++
-                        performGentleScrollDown(screenWidth, screenHeight)
+                        // Gentle swipe down (scroll up) so fixed bottom bar & top tasks reappear if scrolled
+                        performVerticalSwipe(screenWidth, screenHeight, startYFraction = 0.42f, endYFraction = 0.72f, durationMs = 220L)
                         waitingSinceMs = System.currentTimeMillis()
-                    } else if (!modalOpen && refreshAttemptsOnTaskList < 3 && (noTasksText || elapsedMs >= 1800L)) {
+                    } else if (!modalOpen && (noTasksText || elapsedMs >= 1600L)) {
                         refreshAttemptsOnTaskList++
                         RobotStateStore.updateState(
                             status = RobotRunStatus.WAITING_LOADING,
-                            detail = "Actualisation rapide ($refreshAttemptsOnTaskList/3)…"
+                            detail = "Actualisation pr.social ($refreshAttemptsOnTaskList)…"
                         )
-                        RobotStateStore.addLog("Actualisation rapide de pr.social ($refreshAttemptsOnTaskList/3)")
+                        if (refreshAttemptsOnTaskList == 1 || refreshAttemptsOnTaskList % 5 == 0) {
+                            RobotStateStore.addLog("Actualisation continue pr.social (#$refreshAttemptsOnTaskList)")
+                        }
                         refreshPrSocialInChrome(
                             nodes = nodes,
                             screenWidth = screenWidth,
@@ -811,15 +855,6 @@ class RobotAccessibilityService : AccessibilityService() {
                         scrollAttemptsOnTaskList = 0
                         lastLoggedWaitingMsg = ""
                         waitingSinceMs = System.currentTimeMillis()
-                    } else if (elapsedSec >= currentConfig.loadingTimeoutSeconds) {
-                        RobotStateStore.updateState(
-                            status = RobotRunStatus.PAUSED,
-                            detail = "Aucune tâche détectée — ouvrez pr.social/tasks puis ▶"
-                        )
-                        RobotStateStore.addLog("Timeout attente sur Chrome — mis en pause", isError = true)
-                        isPaused = true
-                        waitingSinceMs = 0L
-                        refreshAttemptsOnTaskList = 0
                     } else {
                         delay(120L)
                     }
@@ -1219,6 +1254,8 @@ class RobotAccessibilityService : AccessibilityService() {
                 switchViaRecentsFallback()
             }
         }
+        returnedToChromeAtMs = System.currentTimeMillis()
+        hasWaitedPostFollowVerifyDelay = false
     }
 
     private suspend fun switchViaRecentsFallback() {
@@ -1338,14 +1375,16 @@ class RobotAccessibilityService : AccessibilityService() {
 
     private suspend fun tapSnapshot(
         snapshot: ScreenNodeSnapshot,
-        preferNodeClickFirst: Boolean = false
+        preferNodeClickFirst: Boolean = false,
+        pauseOnRepeatedFailure: Boolean = true
     ): Boolean {
         return tapAtPointOrNode(
             rawX = snapshot.tapX,
             rawY = snapshot.tapY,
             node = snapshot.node,
             bounds = snapshot.bounds,
-            preferNodeClickFirst = preferNodeClickFirst
+            preferNodeClickFirst = preferNodeClickFirst,
+            pauseOnRepeatedFailure = pauseOnRepeatedFailure
         )
     }
 
@@ -1354,7 +1393,8 @@ class RobotAccessibilityService : AccessibilityService() {
         rawY: Int,
         node: AccessibilityNodeInfo?,
         bounds: android.graphics.Rect? = null,
-        preferNodeClickFirst: Boolean = false
+        preferNodeClickFirst: Boolean = false,
+        pauseOnRepeatedFailure: Boolean = true
     ): Boolean {
         lastActionTimeMs = System.currentTimeMillis()
         val overlayRect = overlayManager?.getOverlayScreenBounds()
@@ -1395,7 +1435,7 @@ class RobotAccessibilityService : AccessibilityService() {
 
         if (succeeded) {
             consecutiveFailedTaps = 0
-        } else {
+        } else if (pauseOnRepeatedFailure) {
             consecutiveFailedTaps++
             RobotStateStore.addLog("Tsy nahomby ny tsindry ($consecutiveFailedTaps)", isError = true)
             if (consecutiveFailedTaps >= 3) {
@@ -1410,6 +1450,8 @@ class RobotAccessibilityService : AccessibilityService() {
                     isError = true
                 )
             }
+        } else {
+            consecutiveFailedTaps = 0
         }
         return succeeded
     }
@@ -1543,13 +1585,14 @@ class RobotAccessibilityService : AccessibilityService() {
                 rawY = soldeY,
                 node = soldeTab.node,
                 bounds = soldeTab.bounds,
-                preferNodeClickFirst = preferDomClick
+                preferNodeClickFirst = preferDomClick,
+                pauseOnRepeatedFailure = false
             )
             // Brief wait so Chrome navigates cleanly to Solde before switching back to Tâches
             val soldeDeadline = System.currentTimeMillis() + 550L
-            waitWithPauseSupport(240L)
+            waitWithPauseSupport(220L)
             while (System.currentTimeMillis() < soldeDeadline && !isStopRequested && !isPaused) {
-                val curNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                val curNodes = collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight)
                 val onSoldeView = curNodes.any { snap ->
                     val l = snap.combinedLabel.lowercase()
                     l.contains("retirer") || l.contains("retrait") || l.contains("solde disponible") ||
@@ -1561,7 +1604,7 @@ class RobotAccessibilityService : AccessibilityService() {
             if (isStopRequested || isPaused) return
         }
 
-        val afterSoldeNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+        val afterSoldeNodes = collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight)
         val freshTachesTab = AccessibilityNodeFinder.findPrSocialBottomTab(afterSoldeNodes, "taches", screenHeight)
             ?: tachesTab
         if (freshTachesTab != null) {
@@ -1575,7 +1618,8 @@ class RobotAccessibilityService : AccessibilityService() {
                 rawY = tachesY,
                 node = freshTachesTab.node,
                 bounds = freshTachesTab.bounds,
-                preferNodeClickFirst = preferDomClick
+                preferNodeClickFirst = preferDomClick,
+                pauseOnRepeatedFailure = false
             )
             val startWait = System.currentTimeMillis()
             waitForNextScreenOrTimeout(timeoutMs = 1500L) { nextNodes ->
