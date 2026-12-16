@@ -1,5 +1,8 @@
 package com.example.automation
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -7,10 +10,13 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.example.MainActivity
@@ -37,6 +43,38 @@ class FloatingOverlayManager(
     private var pauseButton: TextView? = null
     private var stopButton: TextView? = null
     private var micButton: TextView? = null
+
+    private var quoteBanner: LinearLayout? = null
+    private var quoteGestureIcon: TextView? = null
+    private var quoteText: TextView? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var quoteIndex = 0
+    private var isQuoteLoopRunning = false
+    private var wasPausedState = false
+    private var idlePulseAnimator: ObjectAnimator? = null
+
+    private val runningQuotes = listOf(
+        "Aizeee aza kamo velona,",
+        "Fatako anie fa i.....,",
+        "ra kev's sy junior no..,",
+        "Napianatra anareo anio eu.....",
+        "Zah ngah mihome amnao...😹",
+        "By 'Nirina🇲🇬"
+    )
+
+    private val quoteTicker = object : Runnable {
+        override fun run() {
+            if (!isQuoteLoopRunning || rootView == null) return
+            quoteIndex = (quoteIndex + 1) % runningQuotes.size
+            animateQuoteChange(runningQuotes[quoteIndex])
+            mainHandler.postDelayed(this, QUOTE_ROTATE_INTERVAL_MS)
+        }
+    }
+
+    companion object {
+        private const val QUOTE_ROTATE_INTERVAL_MS = 10_000L
+    }
 
     private fun dp(value: Int): Int {
         return (value * context.resources.displayMetrics.density).toInt()
@@ -177,6 +215,47 @@ class FloatingOverlayManager(
 
         container.addView(btnRow)
 
+        // Subtle animated banner below the robot controls while running
+        val qBanner = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#24FF6B2C"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#55FF8A54"))
+            }
+        }
+        quoteBanner = qBanner
+
+        val qIcon = TextView(context).apply {
+            text = "🤖"
+            textSize = 13f
+            setPadding(0, 0, dp(6), 0)
+        }
+        quoteGestureIcon = qIcon
+        qBanner.addView(qIcon)
+
+        val qText = TextView(context).apply {
+            text = runningQuotes.first()
+            setTextColor(Color.parseColor("#FFE4D6"))
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 2
+            maxWidth = dp(245)
+        }
+        quoteText = qText
+        qBanner.addView(qText, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        container.addView(qBanner, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -272,7 +351,6 @@ class FloatingOverlayManager(
         statusText?.visibility = if (isCollapsed) View.GONE else View.VISIBLE
         if (isCollapsed) {
             collapseButton?.text = "+"
-            // Keep only Start/Pause or Stop visible cleanly when collapsed
             renderState(
                 RobotStateStore.runStatus.value,
                 RobotStateStore.statusDetail.value,
@@ -340,6 +418,79 @@ class FloatingOverlayManager(
             micButton?.visibility = View.VISIBLE
             micButton?.text = "🎙 Feo"
         }
+
+        if (isRunning && !isCollapsed) {
+            quoteBanner?.visibility = View.VISIBLE
+            startQuoteRotation(resetToFirst = !wasPausedState && !isQuoteLoopRunning)
+        } else {
+            quoteBanner?.visibility = View.GONE
+            stopQuoteRotation()
+        }
+        wasPausedState = isPaused
+    }
+
+    private fun startQuoteRotation(resetToFirst: Boolean) {
+        if (isQuoteLoopRunning) return
+        isQuoteLoopRunning = true
+        if (resetToFirst) {
+            quoteIndex = 0
+        }
+        animateQuoteChange(runningQuotes[quoteIndex])
+        mainHandler.removeCallbacks(quoteTicker)
+        mainHandler.postDelayed(quoteTicker, QUOTE_ROTATE_INTERVAL_MS)
+        startRobotGesturePulse()
+    }
+
+    private fun stopQuoteRotation() {
+        isQuoteLoopRunning = false
+        mainHandler.removeCallbacks(quoteTicker)
+        idlePulseAnimator?.cancel()
+        idlePulseAnimator = null
+    }
+
+    private fun startRobotGesturePulse() {
+        val icon = quoteGestureIcon ?: return
+        idlePulseAnimator?.cancel()
+        idlePulseAnimator = ObjectAnimator.ofFloat(icon, View.ROTATION, -8f, 8f).apply {
+            duration = 900L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+    }
+
+    private fun animateQuoteChange(newQuote: String) {
+        val label = quoteText ?: return
+        val icon = quoteGestureIcon
+        val shift = dp(5).toFloat()
+
+        label.animate().cancel()
+        label.animate()
+            .alpha(0f)
+            .translationY(-shift)
+            .setDuration(160L)
+            .withEndAction {
+                label.text = newQuote
+                label.translationY = shift
+                label.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(240L)
+                    .start()
+            }
+            .start()
+
+        if (icon != null) {
+            AnimatorSet().apply {
+                playTogether(
+                    ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.28f, 1f),
+                    ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.28f, 1f)
+                )
+                duration = 380L
+                interpolator = OvershootInterpolator()
+                start()
+            }
+        }
     }
 
     fun setVisible(visible: Boolean) {
@@ -372,6 +523,7 @@ class FloatingOverlayManager(
     }
 
     fun remove() {
+        stopQuoteRotation()
         rootView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }
