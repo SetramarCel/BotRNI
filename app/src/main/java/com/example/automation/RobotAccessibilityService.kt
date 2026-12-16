@@ -433,12 +433,13 @@ class RobotAccessibilityService : AccessibilityService() {
                     expectedInstagramUsername = null
                     currentTaskKind = InstagramTaskKind.FOLLOW
 
-                    val retryWithDomClick = lastChromeActionKey == "next_task" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "next_task") {
                         lastChromeActionKey = "next_task"
                         sameChromeActionAttempts = 0
                     }
                     sameChromeActionAttempts++
+                    val isRetryAttempt = sameChromeActionAttempts > 1
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
 
                     val spotsTaken = AccessibilityNodeFinder.isAllSpotsTaken(nodes)
                     if (spotsTaken) {
@@ -447,7 +448,7 @@ class RobotAccessibilityService : AccessibilityService() {
                             step = WorkflowStep.TAP_NEXT_TASK,
                             detail = "Places déjà prises → Tâche suivante"
                         )
-                        if (!retryWithDomClick) {
+                        if (!isRetryAttempt) {
                             RobotStateStore.addLog("Places déjà prises — clic Tâche suivante")
                         }
                     } else {
@@ -463,7 +464,7 @@ class RobotAccessibilityService : AccessibilityService() {
                             step = WorkflowStep.TAP_NEXT_TASK,
                             detail = "Vérifié (#$totalNow) → Tâche suivante"
                         )
-                        if (!retryWithDomClick) {
+                        if (!isRetryAttempt) {
                             RobotStateStore.addLog("Tâche #$totalNow validée — clic Tâche suivante")
                         }
                     }
@@ -473,10 +474,10 @@ class RobotAccessibilityService : AccessibilityService() {
                     val freshNextBtn = AccessibilityNodeFinder.findNextTaskButton(
                         AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
                     ) ?: nextTaskBtn
-                    if (retryWithDomClick) {
+                    if (isRetryAttempt) {
                         RobotStateStore.addLog("Chrome: nouvel essai clic Tâche suivante")
                     }
-                    tapSnapshot(freshNextBtn, preferNodeClickFirst = retryWithDomClick)
+                    tapSnapshot(freshNextBtn, preferNodeClickFirst = preferDomClick)
                     waitForTransition(950L)
                     continue
                 }
@@ -489,21 +490,22 @@ class RobotAccessibilityService : AccessibilityService() {
                     scrollAttemptsOnTaskList = 0
                     countedNextTaskScreen = false
 
-                    val retryWithDomClick = lastChromeActionKey == "verify" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "verify") {
                         lastChromeActionKey = "verify"
                         sameChromeActionAttempts = 0
                     }
                     sameChromeActionAttempts++
+                    val isRetryAttempt = sameChromeActionAttempts > 1
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
 
                     val verifyLabel = verifyBtn.combinedLabel.ifBlank { "Vérifier" }
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
                         step = WorkflowStep.TAP_VERIFIER,
-                        detail = if (retryWithDomClick) "Nouvel essai : Vérifier" else "Clic : $verifyLabel"
+                        detail = if (isRetryAttempt) "Nouvel essai : Vérifier" else "Clic : $verifyLabel"
                     )
                     RobotStateStore.addLog(
-                        if (retryWithDomClick) "Chrome: nouvel essai $verifyLabel"
+                        if (isRetryAttempt) "Chrome: nouvel essai $verifyLabel"
                         else "Clic sur $verifyLabel"
                     )
 
@@ -512,7 +514,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     val freshVerifyBtn = AccessibilityNodeFinder.findVerifySubscriptionButton(
                         AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
                     ) ?: verifyBtn
-                    tapSnapshot(freshVerifyBtn, preferNodeClickFirst = retryWithDomClick)
+                    tapSnapshot(freshVerifyBtn, preferNodeClickFirst = preferDomClick)
 
                     // Wait for pr.social server verification loading or next task countdown ("Commencer dans Xs")
                     RobotStateStore.updateState(
@@ -527,8 +529,8 @@ class RobotAccessibilityService : AccessibilityService() {
                             AccessibilityNodeFinder.isStartTaskCountdownActive(nextNodes) ||
                             AccessibilityNodeFinder.findInstagramTaskRow(nextNodes, screenHeight) != null ||
                             AccessibilityNodeFinder.isAllSpotsTaken(nextNodes)
-                        val stalledUntouched = !retryWithDomClick &&
-                            (System.currentTimeMillis() - verifyStart) >= 3500L &&
+                        val stalledUntouched = sameChromeActionAttempts < 4 &&
+                            (System.currentTimeMillis() - verifyStart) >= 2600L &&
                             AccessibilityNodeFinder.findVerifySubscriptionButton(nextNodes) != null
                         progressed || stalledUntouched
                     }
@@ -536,7 +538,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     val stillSameVerifyBtn = AccessibilityNodeFinder.findVerifySubscriptionButton(postVerifyNodes) != null &&
                         AccessibilityNodeFinder.findNextTaskButton(postVerifyNodes) == null &&
                         !AccessibilityNodeFinder.isAllSpotsTaken(postVerifyNodes)
-                    if (!stillSameVerifyBtn || sameChromeActionAttempts >= 3) {
+                    if (!stillSameVerifyBtn || sameChromeActionAttempts >= 5) {
                         hasVisitedInstagramForCurrentTask = false
                         expectedInstagramUsername = null
                     }
@@ -560,12 +562,13 @@ class RobotAccessibilityService : AccessibilityService() {
                             ?: expectedInstagramUsername
                     }
 
-                    val retryWithDomClick = lastChromeActionKey == "ig_link" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "ig_link") {
                         lastChromeActionKey = "ig_link"
                         sameChromeActionAttempts = 0
                     }
                     sameChromeActionAttempts++
+                    val isRetryAttempt = sameChromeActionAttempts > 1
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
 
                     val taskBadge = if (currentTaskKind == InstagramTaskKind.LIKE) "J'aime" else "Suivre"
                     RobotStateStore.updateState(
@@ -579,7 +582,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         }
                     )
                     RobotStateStore.addLog(
-                        if (retryWithDomClick) {
+                        if (isRetryAttempt) {
                             "Chrome: nouvel essai www.instagram ($taskBadge)"
                         } else if (currentTaskKind == InstagramTaskKind.LIKE) {
                             "Clic sur www.instagram (J'aime)"
@@ -601,7 +604,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         rawY = tapY,
                         node = freshIgLink.node,
                         bounds = freshIgLink.bounds,
-                        preferNodeClickFirst = retryWithDomClick
+                        preferNodeClickFirst = preferDomClick
                     )
 
                     // Wait for Instagram Lite to open
@@ -610,7 +613,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         step = WorkflowStep.WAIT_AND_SUIVRE,
                         detail = "Attente ouverture Instagram Lite…"
                     )
-                    waitForPackageOrChooser(timeoutMs = if (retryWithDomClick) 11_000L else 4_800L)
+                    waitForPackageOrChooser(timeoutMs = if (isRetryAttempt) 5_500L else 3_200L)
                     continue
                 }
 
@@ -630,20 +633,21 @@ class RobotAccessibilityService : AccessibilityService() {
                         AccessibilityNodeFinder.extractModalTargetUsername(nodes, screenHeight)
                     }
 
-                    val retryWithDomClick = lastChromeActionKey == "commencer" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "commencer") {
                         lastChromeActionKey = "commencer"
                         sameChromeActionAttempts = 0
                     }
                     sameChromeActionAttempts++
+                    val isRetryAttempt = sameChromeActionAttempts > 1
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
 
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
                         step = WorkflowStep.TAP_COMMENCER,
-                        detail = if (retryWithDomClick) "Nouvel essai : Commencer" else "Clic : Commencer la tâche"
+                        detail = if (isRetryAttempt) "Nouvel essai : Commencer" else "Clic : Commencer la tâche"
                     )
                     RobotStateStore.addLog(
-                        if (retryWithDomClick) "Chrome: nouvel essai Commencer"
+                        if (isRetryAttempt) "Chrome: nouvel essai Commencer"
                         else "Clic sur Commencer"
                     )
 
@@ -652,7 +656,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     val freshStartBtn = AccessibilityNodeFinder.findStartTaskButton(
                         AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
                     ) ?: startBtn
-                    tapSnapshot(freshStartBtn, preferNodeClickFirst = retryWithDomClick)
+                    tapSnapshot(freshStartBtn, preferNodeClickFirst = preferDomClick)
 
                     // Wait for "www.instagram" link or "Toutes les places sont prises" (early-retry if button stays untouched)
                     RobotStateStore.updateState(
@@ -666,8 +670,8 @@ class RobotAccessibilityService : AccessibilityService() {
                             AccessibilityNodeFinder.findVerifySubscriptionButton(nextNodes) != null ||
                             AccessibilityNodeFinder.findNextTaskButton(nextNodes) != null ||
                             AccessibilityNodeFinder.isAllSpotsTaken(nextNodes)
-                        val stalledSameButton = !retryWithDomClick &&
-                            (System.currentTimeMillis() - waitStarted) >= 2200L &&
+                        val stalledSameButton = sameChromeActionAttempts < 4 &&
+                            (System.currentTimeMillis() - waitStarted) >= 2000L &&
                             AccessibilityNodeFinder.findStartTaskButton(nextNodes) != null
                         progressed || stalledSameButton
                     }
@@ -710,12 +714,13 @@ class RobotAccessibilityService : AccessibilityService() {
                         InstagramTaskKind.FOLLOW
                     }
 
-                    val retryWithDomClick = lastChromeActionKey == "task_row" && sameChromeActionAttempts >= 1
                     if (lastChromeActionKey != "task_row") {
                         lastChromeActionKey = "task_row"
                         sameChromeActionAttempts = 0
                     }
                     sameChromeActionAttempts++
+                    val isRetryAttempt = sameChromeActionAttempts > 1
+                    val preferDomClick = (sameChromeActionAttempts % 2 == 1)
 
                     val taskTitle = if (currentTaskKind == InstagramTaskKind.LIKE) {
                         "J'aime sur Instagram"
@@ -725,10 +730,10 @@ class RobotAccessibilityService : AccessibilityService() {
                     RobotStateStore.updateState(
                         status = RobotRunStatus.RUNNING,
                         step = WorkflowStep.SELECT_TASK,
-                        detail = if (retryWithDomClick) "Nouvel essai : tâche Instagram" else "Sélection : $taskTitle"
+                        detail = if (isRetryAttempt) "Nouvel essai : tâche Instagram" else "Sélection : $taskTitle"
                     )
                     RobotStateStore.addLog(
-                        if (retryWithDomClick) "Chrome: nouvel essai $taskTitle"
+                        if (isRetryAttempt) "Chrome: nouvel essai $taskTitle"
                         else "Clic sur $taskTitle"
                     )
 
@@ -738,7 +743,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow()),
                         screenHeight
                     ) ?: taskRow
-                    tapSnapshot(freshTaskRow, preferNodeClickFirst = retryWithDomClick)
+                    tapSnapshot(freshTaskRow, preferNodeClickFirst = preferDomClick)
 
                     // Wait for bottom sheet modal ("Commencer", countdown, "www.instagram" or "Tâche suivante") to appear
                     RobotStateStore.updateState(
@@ -746,7 +751,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         step = WorkflowStep.TAP_COMMENCER,
                         detail = "Attente ouverture fenêtre tâche…"
                     )
-                    waitForNextScreenOrTimeout(timeoutMs = if (retryWithDomClick) 4500L else 2400L) { nextNodes ->
+                    waitForNextScreenOrTimeout(timeoutMs = if (isRetryAttempt) 2600L else 2000L) { nextNodes ->
                         AccessibilityNodeFinder.findStartTaskButton(nextNodes) != null ||
                             AccessibilityNodeFinder.isStartTaskCountdownActive(nextNodes) ||
                             AccessibilityNodeFinder.findInstagramLinkNode(nextNodes) != null ||
@@ -1335,7 +1340,7 @@ class RobotAccessibilityService : AccessibilityService() {
             // Briefly pass touches through overlay so the pixel underneath gets a real touch gesture
             overlayManager?.setTemporaryPassthrough(true)
             try {
-                delay(55L)
+                delay(110L)
                 succeeded = dispatchHumanTap(rawX, rawY)
             } finally {
                 overlayManager?.setTemporaryPassthrough(false)
@@ -1393,17 +1398,35 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     private fun tryClickNodeOrParent(node: AccessibilityNodeInfo?): Boolean {
+        val maxStrictHeight = (resources.displayMetrics.heightPixels * 0.36f).toInt()
+        val maxFallbackHeight = (resources.displayMetrics.heightPixels * 0.14f).toInt()
+        val rect = android.graphics.Rect()
+
+        // Pass 1: strictly target truly clickable nodes (avoid non-clickable Chrome wrapper divs)
         var current = node
         var depth = 0
-        val maxReasonableHeight = (resources.displayMetrics.heightPixels * 0.45f).toInt()
-        val rect = android.graphics.Rect()
         while (current != null && depth < 10) {
             current.getBoundsInScreen(rect)
-            val reasonableSize = depth == 0 || rect.height() <= maxReasonableHeight
+            val reasonableSize = depth == 0 || rect.height() <= maxStrictHeight
+            if (reasonableSize && current.isClickable && current.isEnabled) {
+                if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
+            }
+            current = current.parent
+            depth++
+        }
+
+        // Pass 2: fallback to compact nodes exposing ACTION_CLICK even if isClickable is false
+        current = node
+        depth = 0
+        while (current != null && depth < 4) {
+            current.getBoundsInScreen(rect)
+            val compactSize = rect.height() <= maxFallbackHeight
             val hasClickAction = current.actionList.any {
                 it.id == AccessibilityNodeInfo.ACTION_CLICK
             }
-            if (reasonableSize && (current.isClickable || hasClickAction)) {
+            if (compactSize && current.isEnabled && hasClickAction) {
                 if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     return true
                 }
@@ -1416,12 +1439,12 @@ class RobotAccessibilityService : AccessibilityService() {
 
     private suspend fun dispatchHumanTap(rawX: Int, rawY: Int): Boolean {
         val dm = resources.displayMetrics
-        val jitterPx = (3 * dm.density).toInt().coerceAtLeast(2)
+        val jitterPx = (2 * dm.density).toInt().coerceAtLeast(1)
         val x = (rawX + Random.nextInt(-jitterPx, jitterPx + 1)).coerceIn(12, dm.widthPixels - 12)
         val y = (rawY + Random.nextInt(-jitterPx, jitterPx + 1)).coerceIn(12, dm.heightPixels - 12)
 
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        val duration = Random.nextLong(85L, 135L)
+        val duration = Random.nextLong(55L, 90L)
         val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 

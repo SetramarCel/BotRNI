@@ -275,7 +275,13 @@ object AccessibilityNodeFinder {
                     snap.bounds.width() >= 20 &&
                     snap.bounds.height() in 16..maxRowHeight
             }
-            .sortedWith(compareBy<ScreenNodeSnapshot>({ it.bounds.top }, { !it.isClickable }))
+            .sortedWith(
+                compareBy<ScreenNodeSnapshot>(
+                    { it.bounds.top / 24 },
+                    { !it.isClickable },
+                    { it.bounds.width().toLong() * it.bounds.height().toLong() }
+                )
+            )
             .firstOrNull()
         if (directTask != null) return directTask
 
