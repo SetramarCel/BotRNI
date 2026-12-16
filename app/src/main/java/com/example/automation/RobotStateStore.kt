@@ -41,6 +41,7 @@ sealed interface VoiceActionRequest {
     data object GlobalBack : VoiceActionRequest
     data object ScrollDown : VoiceActionRequest
     data object OpenChrome : VoiceActionRequest
+    data object RefreshPage : VoiceActionRequest
     data class TapByText(val targetQuery: String, val rawSpeech: String) : VoiceActionRequest
 }
 

@@ -77,7 +77,7 @@ class FloatingOverlayManager(
         })
 
         val title = TextView(context).apply {
-            text = "ClickBot"
+            text = "falieryzaoahhh"
             setTextColor(Color.parseColor("#F3F6FC"))
             textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -356,6 +356,19 @@ class FloatingOverlayManager(
         val loc = IntArray(2)
         view.getLocationOnScreen(loc)
         return android.graphics.Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
+    }
+
+    fun setTemporaryPassthrough(passthrough: Boolean) {
+        val view = rootView ?: return
+        val params = layoutParams ?: return
+        if (passthrough) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            view.visibility = View.INVISIBLE
+        } else {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            view.visibility = View.VISIBLE
+        }
+        runCatching { windowManager.updateViewLayout(view, params) }
     }
 
     fun remove() {

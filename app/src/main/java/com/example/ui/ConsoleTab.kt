@@ -190,7 +190,7 @@ fun ConsoleTab(
                             text = if (state.isServiceEnabled) {
                                 state.statusDetail
                             } else {
-                                "Activez ClickBot dans Paramètres > Accessibilité pour afficher le contrôle flottant et démarrer."
+                                "Activez falieryzaoahhh dans Paramètres > Accessibilité pour afficher le contrôle flottant et démarrer."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

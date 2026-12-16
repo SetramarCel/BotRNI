@@ -1,4 +1,4 @@
-name: Build ClickBot APK
+name: Build falieryzaoahhh APK
 
 on:
   push:
@@ -40,9 +40,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Upload ClickBot APK
+      - name: Upload falieryzaoahhh APK
         uses: actions/upload-artifact@v4
         with:
-          name: ClickBot-APK
+          name: falieryzaoahhh-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

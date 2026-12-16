@@ -72,7 +72,7 @@ fun SetupGuideTab(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Suivez ces 5 étapes simples (zavatra kitina ao amin'ny Paramètres) pour faire fonctionner ClickBot et les commandes vocales.",
+                        text = "Suivez ces 5 étapes simples (zavatra kitina ao amin'ny Paramètres) pour faire fonctionner falieryzaoahhh et les commandes vocales.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -83,13 +83,13 @@ fun SetupGuideTab(
         item {
             GuideStepCard(
                 stepNumber = 1,
-                title = "Activer ClickBot dans Accessibilité",
+                title = "Activer falieryzaoahhh dans Accessibilité",
                 done = isServiceEnabled,
                 instructions = listOf(
                     "Appuyez sur « Ouvrir Paramètres Accessibilité » ci-dessous.",
                     "Cherchez « Services installés » ou « Applications téléchargées ».",
-                    "Touchez « ClickBot Robot » puis activez l'interrupteur (Autoriser).",
-                    "Note Huawei / EMUI : si le bouton est grisé ou bloqué, allez dans Paramètres > Applications > ClickBot > menu ⋮ en haut > Autoriser les paramètres restreints."
+                    "Touchez « falieryzaoahhh Robot » puis activez l'interrupteur (Autoriser).",
+                    "Note Huawei / EMUI : si le bouton est grisé ou bloqué, allez dans Paramètres > Applications > falieryzaoahhh > menu ⋮ en haut > Autoriser les paramètres restreints."
                 )
             ) {
                 Button(
@@ -120,7 +120,7 @@ fun SetupGuideTab(
                 title = "Empêcher la coupure en arrière-plan",
                 done = false,
                 instructions = listOf(
-                    "Ouvrez les infos de l'application ClickBot ci-dessous.",
+                    "Ouvrez les infos de l'application falieryzaoahhh ci-dessous.",
                     "Allez dans Batterie (ou Lancement d'application sur Huawei).",
                     "Désactivez « Gérer automatiquement » / mettez sur « Sans restriction » pour que le robot ne s'arrête pas entre Chrome et Instagram Lite."
                 )
@@ -134,7 +134,7 @@ fun SetupGuideTab(
                 ) {
                     Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ouvrir Infos & Batterie ClickBot")
+                    Text("Ouvrir Infos & Batterie falieryzaoahhh")
                 }
             }
         }
@@ -147,7 +147,7 @@ fun SetupGuideTab(
                 instructions = listOf(
                     "Connectez-vous à votre compte Instagram dans Instagram Lite.",
                     "Ouvrez Chrome sur https://pr.social/tasks (onglet Tâches).",
-                    "Assurez-vous que le panneau flottant ClickBot est visible en haut de l'écran."
+                    "Assurez-vous que le panneau flottant falieryzaoahhh est visible en haut de l'écran."
                 )
             ) {
                 FilledTonalButton(

@@ -56,7 +56,10 @@ object AccessibilityNodeFinder {
             else -> desc
         }
 
-        val keepUnlabeledActionNode = combined.isEmpty() && node.isClickable && viewId.isNotEmpty()
+        val isCompactClickable = node.isClickable &&
+            bounds.width() in 20..500 &&
+            bounds.height() in 20..350
+        val keepUnlabeledActionNode = combined.isEmpty() && (isCompactClickable || viewId.isNotEmpty())
         if (node.isVisibleToUser && !bounds.isEmpty && bounds.width() > 2 && bounds.height() > 2 &&
             (combined.isNotEmpty() || keepUnlabeledActionNode)
         ) {
@@ -196,6 +199,35 @@ object AccessibilityNodeFinder {
             l.contains("Toutes les places sont prises", ignoreCase = true) ||
                 l.contains("dernière place", ignoreCase = true) ||
                 l.contains("derniere place", ignoreCase = true)
+        }
+    }
+
+    fun isNoTasksAvailable(nodes: List<ScreenNodeSnapshot>): Boolean {
+        return nodes.any { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            l.contains("aucune tâche") ||
+                l.contains("aucune tache") ||
+                l.contains("pas de tâche") ||
+                l.contains("pas de tache") ||
+                l.contains("plus de tâche") ||
+                l.contains("plus de tache") ||
+                l.contains("aucune mission") ||
+                l.contains("revenez plus tard") ||
+                l.contains("no tasks")
+        }
+    }
+
+    fun findRefreshPageButton(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int
+    ): ScreenNodeSnapshot? {
+        val maxTop = (screenHeight * 0.85f).toInt()
+        return nodes.pickTightestMatch { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            snap.bounds.top <= maxTop &&
+                l.length <= 40 &&
+                (l == "actualiser" || l == "rafraîchir" || l == "rafraichir" ||
+                    l == "recharger" || l == "reload" || l == "refresh")
         }
     }
 
@@ -390,10 +422,10 @@ object AccessibilityNodeFinder {
         density: Float
     ): Boolean {
         if (root == null) return false
-        val maxBarTop = (screenHeight * 0.15f).toInt()
-        val maxBarBottom = (screenHeight * 0.18f).toInt()
+        val maxProgressTop = (screenHeight * 0.12f).toInt()
+        val maxScrubberTop = (screenHeight * 0.08f).toInt()
         val minBarTop = (screenHeight * 0.02f).toInt()
-        val maxThinBarHeight = (14 * density).toInt().coerceAtLeast(18)
+        val maxThinBarHeight = (8 * density).toInt().coerceAtLeast(10)
         val maxProgressHeight = (28 * density).toInt().coerceAtLeast(36)
         val rect = Rect()
         val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>(64)
@@ -410,15 +442,14 @@ object AccessibilityNodeFinder {
                 val w = rect.width()
                 val h = rect.height()
 
-                val inTopArea = rect.top >= 0 && rect.top <= maxBarTop && rect.bottom <= maxBarBottom
-                if (inTopArea && w > 4 && h > 0) {
+                if (rect.top in 0..maxProgressTop && w > 4 && h > 0) {
                     val isProgressClass = cls.contains("progressbar") && h <= maxProgressHeight
                     val isLoadingViewId = (vid.contains("progress") || vid.contains("loading") ||
                         vid.contains("loader") || vid.contains("buffering")) && h <= maxProgressHeight
-                    val isThinTopScrubber = rect.top >= minBarTop &&
+                    val isThinTopScrubber = rect.top in minBarTop..maxScrubberTop &&
                         h in 2..maxThinBarHeight &&
                         rect.left <= (screenWidth * 0.08f).toInt() &&
-                        w in (screenWidth * 0.08f).toInt()..(screenWidth * 0.96f).toInt()
+                        w in (screenWidth * 0.08f).toInt()..(screenWidth * 0.95f).toInt()
                     if (isProgressClass || isLoadingViewId || isThinTopScrubber) {
                         return true
                     }
@@ -454,28 +485,42 @@ object AccessibilityNodeFinder {
                 val l = norm(snap.combinedLabel).lowercase()
                 val vid = snap.viewId.lowercase()
 
-                if (l.contains("je n'aime plus") || l.contains("unlike") || l.contains("ne plus aimer")) {
-                    return@filter false
-                }
-                if (l.isNotEmpty() && l.first().isDigit()) {
+                if (l.contains("je n'aime plus") || l.contains("unlike") || l.contains("ne plus aimer") ||
+                    l.contains("comment") || l.contains("partag") || l.contains("share") ||
+                    l.contains("republi") || l.contains("repost") || l.contains("whatsapp") ||
+                    l.contains("suivre") || l.contains("follow") ||
+                    l.contains("sur instagram") || l.contains("confirmez") || l.contains("vérifier")
+                ) {
                     return@filter false
                 }
 
-                val isLikeLabel = t == "j'aime" || d == "j'aime" ||
+                val isPureCounter = l.isNotEmpty() && l.first().isDigit() &&
+                    !l.contains("j'aime") && !l.contains("j'adore") && !l.contains("aime") && !l.contains("like")
+                if (isPureCounter) return@filter false
+
+                val isExactLike = t == "j'aime" || d == "j'aime" ||
+                    t == "j'adore" || d == "j'adore" ||
                     t == "aimer" || d == "aimer" ||
                     t == "aime" || d == "aime" ||
                     t == "like" || d == "like" ||
-                    ((d.startsWith("j'aime") || d.startsWith("like ")) &&
-                        !d.contains("par ") &&
-                        !d.contains("personne") &&
-                        !d.contains("sur instagram"))
+                    t == "heart" || d == "heart" ||
+                    t == "coeur" || d == "coeur" ||
+                    t == "cœur" || d == "cœur"
 
-                val isLikeViewId = (vid.contains("like_button") || vid.contains("clips_like")) &&
+                val isPhraseLike = ((d.contains("j'aime") || d.contains("j'adore") ||
+                    d.contains("mention j'aime") || d.contains("aimer ") ||
+                    d.contains("like ") || d.contains("heart")) &&
+                    !d.contains("par ") &&
+                    !d.contains("personne") &&
+                    !d.contains("aimez-la"))
+
+                val isLikeViewId = (vid.contains("like_button") || vid.contains("clips_like") ||
+                    vid.contains("ufi_like") || vid.contains("heart")) &&
                     !vid.contains("count") &&
-                    !vid.contains("text") &&
+                    !vid.contains("likers") &&
                     !snap.isSelected
 
-                (isLikeLabel || isLikeViewId) && !snap.isSelected
+                (isExactLike || isPhraseLike || isLikeViewId) && !snap.isSelected
             }
             .sortedWith(
                 compareBy<ScreenNodeSnapshot>(
@@ -485,6 +530,64 @@ object AccessibilityNodeFinder {
                 )
             )
             .firstOrNull()
+    }
+
+    fun findReelsHeartFallbackPoint(
+        nodes: List<ScreenNodeSnapshot>,
+        screenWidth: Int,
+        screenHeight: Int,
+        density: Float
+    ): Pair<Pair<Int, Int>, ScreenNodeSnapshot?>? {
+        val railMinX = (screenWidth * 0.78f).toInt()
+        val railMinY = (screenHeight * 0.28f).toInt()
+        val railMaxY = (screenHeight * 0.72f).toInt()
+
+        // 1. Locate the topmost right-rail numeric counter (e.g. "16.6 K", "193 K")
+        val countRegex = Regex("^[0-9][0-9.,\\s]*[kKmM]?$")
+        val topCounter = nodes
+            .filter { snap ->
+                val l = norm(snap.combinedLabel)
+                snap.bounds.centerX() >= railMinX &&
+                    snap.bounds.centerY() in (screenHeight * 0.34f).toInt()..(screenHeight * 0.64f).toInt() &&
+                    l.isNotEmpty() &&
+                    countRegex.matches(l)
+            }
+            .minByOrNull { it.bounds.top }
+
+        // 2. Check compact clickable icons on the right rail without known Comment/Share/Menu labels
+        val excludedLabels = listOf(
+            "comment", "republi", "repost", "partag", "share", "whatsapp",
+            "option", "plus", "more", "menu", "suivre", "follow",
+            "caméra", "camera", "son", "audio", "muet", "mute", "retour", "back"
+        )
+        val maxHeartCenterY = topCounter?.bounds?.centerY() ?: railMaxY
+        val minHeartCenterY = topCounter?.let {
+            (it.bounds.top - (96 * density).toInt()).coerceAtLeast(railMinY)
+        } ?: railMinY
+
+        val railClickable = nodes.filter { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            snap.isClickable &&
+                snap.bounds.centerX() >= railMinX &&
+                snap.bounds.centerY() in minHeartCenterY..maxHeartCenterY &&
+                snap.bounds.width() in 20..(screenWidth * 0.24f).toInt() &&
+                snap.bounds.height() in 20..(screenHeight * 0.14f).toInt() &&
+                l.firstOrNull()?.isDigit() != true &&
+                excludedLabels.none { kw -> l.contains(kw) }
+        }.sortedBy { it.bounds.top }
+
+        if (railClickable.isNotEmpty()) {
+            val topIcon = railClickable.first()
+            return (topIcon.tapX to topIcon.tapY) to topIcon
+        }
+
+        // 3. Fallback directly above topCounter when the Heart ImageView itself isn't exposed as clickable
+        if (topCounter != null) {
+            val heartY = (topCounter.bounds.top - (26 * density).toInt()).coerceAtLeast(railMinY)
+            return (topCounter.tapX to heartY) to null
+        }
+
+        return null
     }
 
     fun isAlreadyLikedOnInstagram(
@@ -509,7 +612,7 @@ object AccessibilityNodeFinder {
                 t == "liked" || d == "liked" ||
                 d.startsWith("unlike ")
 
-            val bySelectedId = (vid.contains("like_button") || vid.contains("clips_like")) &&
+            val bySelectedId = (vid.contains("like_button") || vid.contains("clips_like") || vid.contains("ufi_like")) &&
                 !vid.contains("count") &&
                 snap.isSelected
 

@@ -46,6 +46,12 @@ object VoiceCommandParser {
                     "Midina ambany"
                 )
             }
+            matchesAny(norm, "actualiser", "actualise", "rafraichir", "rafraichis", "recharger", "recharge", "refresh", "avaozina") -> {
+                return ParsedVoiceIntent.ActionRequest(
+                    VoiceActionRequest.RefreshPage,
+                    "Manavao (actualiser) ny pejy"
+                )
+            }
             matchesAny(norm, "ouvrir chrome", "sokafy chrome", "chrome", "pr social", "makany chrome") -> {
                 return ParsedVoiceIntent.ActionRequest(
                     VoiceActionRequest.OpenChrome,

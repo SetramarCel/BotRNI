@@ -22,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 import kotlin.random.Random
@@ -47,6 +48,7 @@ class RobotAccessibilityService : AccessibilityService() {
     private var currentTaskKind: InstagramTaskKind = InstagramTaskKind.FOLLOW
     private var instagramEnteredAtMs = 0L
     private var lastActionTimeMs = 0L
+    private var consecutiveFailedTaps = 0
     @Volatile
     private var lastCreatorVoiceSpokenAtMs = 0L
 
@@ -141,6 +143,11 @@ class RobotAccessibilityService : AccessibilityService() {
                 VoiceActionRequest.OpenChrome -> {
                     launchChrome()
                 }
+                VoiceActionRequest.RefreshPage -> {
+                    val nodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                    RobotStateStore.addLog("Feo: manavao (actualiser) ny pejy")
+                    refreshPrSocialInChrome(nodes, dm.widthPixels, dm.heightPixels, wasScrolledDown = true)
+                }
                 is VoiceActionRequest.TapByText -> {
                     val nodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
                     val match = AccessibilityNodeFinder.findNodeBySpokenText(nodes, request.targetQuery)
@@ -176,6 +183,7 @@ class RobotAccessibilityService : AccessibilityService() {
         expectedInstagramUsername = null
         currentTaskKind = InstagramTaskKind.FOLLOW
         instagramEnteredAtMs = 0L
+        consecutiveFailedTaps = 0
         RobotStateStore.resetSessionCompleted()
         RobotStateStore.updateState(
             status = RobotRunStatus.RUNNING,
@@ -279,6 +287,7 @@ class RobotAccessibilityService : AccessibilityService() {
         var waitingSinceMs = 0L
         var lastLoggedWaitingMsg = ""
         var scrollAttemptsOnTaskList = 0
+        var refreshAttemptsOnTaskList = 0
         var lastChromeActionKey = ""
         var sameChromeActionAttempts = 0
         var countedNextTaskScreen = false
@@ -325,6 +334,7 @@ class RobotAccessibilityService : AccessibilityService() {
             // 1. Inside Instagram Lite / Instagram
             if (isInstagramPackage(pkg)) {
                 scrollAttemptsOnTaskList = 0
+                refreshAttemptsOnTaskList = 0
                 lastChromeActionKey = ""
                 sameChromeActionAttempts = 0
                 countedNextTaskScreen = false
@@ -418,6 +428,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     waitingSinceMs = 0L
                     lastLoggedWaitingMsg = ""
                     scrollAttemptsOnTaskList = 0
+                    refreshAttemptsOnTaskList = 0
                     hasVisitedInstagramForCurrentTask = false
                     expectedInstagramUsername = null
                     currentTaskKind = InstagramTaskKind.FOLLOW
@@ -689,6 +700,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     waitingSinceMs = 0L
                     lastLoggedWaitingMsg = ""
                     scrollAttemptsOnTaskList = 0
+                    refreshAttemptsOnTaskList = 0
                     countedNextTaskScreen = false
                     hasVisitedInstagramForCurrentTask = false
                     expectedInstagramUsername = null
@@ -744,20 +756,44 @@ class RobotAccessibilityService : AccessibilityService() {
                     continue
                 }
 
-                // Nothing matched yet on pr.social -> might be loading page!
+                // Nothing matched yet on pr.social -> might be loading or need quick scroll / pull-to-refresh!
                 if (waitingSinceMs == 0L) waitingSinceMs = System.currentTimeMillis()
-                val elapsedSec = (System.currentTimeMillis() - waitingSinceMs) / 1000L
+                val elapsedMs = System.currentTimeMillis() - waitingSinceMs
+                val elapsedSec = elapsedMs / 1000L
+                val noTasksText = AccessibilityNodeFinder.isNoTasksAvailable(nodes)
                 RobotStateStore.updateState(
                     status = RobotRunStatus.WAITING_LOADING,
-                    detail = "Attente chargement page Chrome (${elapsedSec}s)…"
+                    detail = if (noTasksText) {
+                        "Tsy misy tâche — mi-actualiser pr.social…"
+                    } else {
+                        "Attente chargement page Chrome (${elapsedSec}s)…"
+                    }
                 )
-                if (lastLoggedWaitingMsg != "chrome_wait" && elapsedSec >= 2) {
+                if (lastLoggedWaitingMsg != "chrome_wait" && elapsedMs >= 1500L) {
                     RobotStateStore.addLog("Chrome: recherche tâche (${nodes.size} nœuds)")
                     lastLoggedWaitingMsg = "chrome_wait"
                 }
-                if (elapsedSec >= 5 && scrollAttemptsOnTaskList < 2 && !AccessibilityNodeFinder.isTaskModalOpen(nodes)) {
+
+                val modalOpen = AccessibilityNodeFinder.isTaskModalOpen(nodes)
+                if (!modalOpen && !noTasksText && elapsedMs >= 2000L && scrollAttemptsOnTaskList < 1) {
                     scrollAttemptsOnTaskList++
                     performGentleScrollDown(screenWidth, screenHeight)
+                    waitingSinceMs = System.currentTimeMillis()
+                } else if (!modalOpen && refreshAttemptsOnTaskList < 3 && (noTasksText || elapsedMs >= 2500L)) {
+                    refreshAttemptsOnTaskList++
+                    RobotStateStore.updateState(
+                        status = RobotRunStatus.WAITING_LOADING,
+                        detail = "Actualisation rapide ($refreshAttemptsOnTaskList/3)…"
+                    )
+                    RobotStateStore.addLog("Actualisation rapide de pr.social ($refreshAttemptsOnTaskList/3)")
+                    refreshPrSocialInChrome(
+                        nodes = nodes,
+                        screenWidth = screenWidth,
+                        screenHeight = screenHeight,
+                        wasScrolledDown = scrollAttemptsOnTaskList > 0
+                    )
+                    scrollAttemptsOnTaskList = 0
+                    lastLoggedWaitingMsg = ""
                     waitingSinceMs = System.currentTimeMillis()
                 } else if (elapsedSec >= currentConfig.loadingTimeoutSeconds) {
                     RobotStateStore.updateState(
@@ -767,8 +803,9 @@ class RobotAccessibilityService : AccessibilityService() {
                     RobotStateStore.addLog("Timeout attente sur Chrome — mis en pause", isError = true)
                     isPaused = true
                     waitingSinceMs = 0L
+                    refreshAttemptsOnTaskList = 0
                 } else {
-                    delay(400L)
+                    delay(220L)
                 }
                 continue
             }
@@ -960,8 +997,8 @@ class RobotAccessibilityService : AccessibilityService() {
             screenHeight = screenHeight,
             density = density
         )
-        val maxTopBarWaitMs = minOf(currentConfig.loadingTimeoutSeconds * 1000L, 12_000L)
-        val minLikeSettleMs = maxOf(2200L, currentConfig.followSettleDelayMs)
+        val maxTopBarWaitMs = minOf(currentConfig.loadingTimeoutSeconds * 1000L, 6_500L)
+        val minLikeSettleMs = maxOf(1600L, currentConfig.followSettleDelayMs)
         if ((hasTopLoadingBar && timeInIgMs < maxTopBarWaitMs) || timeInIgMs < minLikeSettleMs) {
             return false
         }
@@ -1049,6 +1086,63 @@ class RobotAccessibilityService : AccessibilityService() {
             if (!isStopRequested && !isPaused) {
                 returnToChrome()
             }
+            return true
+        }
+
+        // Fallback when Instagram Lite Reels omits text/contentDesc on the Heart icon:
+        // Tap ONCE ONLY (never double-tap unlabeled heart, or a second tap could unlike it).
+        val fallbackHeart = AccessibilityNodeFinder.findReelsHeartFallbackPoint(
+            nodes = nodes,
+            screenWidth = screenWidth,
+            screenHeight = screenHeight,
+            density = density
+        )
+        if (fallbackHeart != null) {
+            RobotStateStore.updateState(
+                status = RobotRunStatus.RUNNING,
+                step = WorkflowStep.WAIT_AND_SUIVRE,
+                detail = "Chargement terminé — clic sur cœur J'aime"
+            )
+            RobotStateStore.addLog("Clic sur cœur J'aime (Reels)")
+
+            humanDelay()
+            if (isStopRequested || isPaused) return true
+
+            val freshNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+            val freshLabeledLike = AccessibilityNodeFinder.findInstagramLikeButton(
+                freshNodes,
+                screenWidth,
+                screenHeight
+            )
+            if (freshLabeledLike != null) {
+                tapSnapshot(freshLabeledLike)
+            } else if (!AccessibilityNodeFinder.isAlreadyLikedOnInstagram(freshNodes, screenHeight)) {
+                val refreshedFallback = AccessibilityNodeFinder.findReelsHeartFallbackPoint(
+                    nodes = freshNodes,
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight,
+                    density = density
+                ) ?: fallbackHeart
+                val (pt, snap) = refreshedFallback
+                tapAtPointOrNode(
+                    rawX = pt.first,
+                    rawY = pt.second,
+                    node = snap?.node,
+                    bounds = snap?.bounds
+                )
+            }
+
+            RobotStateStore.updateState(
+                status = RobotRunStatus.WAITING_LOADING,
+                step = WorkflowStep.RETURN_TO_CHROME,
+                detail = "Confirmation J'aime…"
+            )
+            waitWithPauseSupport(currentConfig.followSettleDelayMs)
+            if (isStopRequested || isPaused) return true
+
+            hasVisitedInstagramForCurrentTask = true
+            instagramEnteredAtMs = 0L
+            returnToChrome()
             return true
         }
 
@@ -1195,8 +1289,8 @@ class RobotAccessibilityService : AccessibilityService() {
     private suspend fun tapSnapshot(
         snapshot: ScreenNodeSnapshot,
         preferNodeClickFirst: Boolean = false
-    ) {
-        tapAtPointOrNode(
+    ): Boolean {
+        return tapAtPointOrNode(
             rawX = snapshot.tapX,
             rawY = snapshot.tapY,
             node = snapshot.node,
@@ -1211,7 +1305,7 @@ class RobotAccessibilityService : AccessibilityService() {
         node: AccessibilityNodeInfo?,
         bounds: android.graphics.Rect? = null,
         preferNodeClickFirst: Boolean = false
-    ) {
+    ): Boolean {
         lastActionTimeMs = System.currentTimeMillis()
         val overlayRect = overlayManager?.getOverlayScreenBounds()
         val paddedOverlay = overlayRect?.let { rect ->
@@ -1225,28 +1319,55 @@ class RobotAccessibilityService : AccessibilityService() {
         }
         val coveredByOverlay = paddedOverlay?.contains(rawX, rawY) == true
 
+        var succeeded = false
         if (coveredByOverlay || preferNodeClickFirst) {
             if (tryClickNodeOrParent(node)) {
-                return
+                succeeded = true
             }
         }
 
-        if (coveredByOverlay && paddedOverlay != null && bounds != null) {
+        if (!succeeded && coveredByOverlay && paddedOverlay != null && bounds != null) {
             val altPoint = findUnoccludedPoint(bounds, paddedOverlay)
             if (altPoint != null && dispatchHumanTap(altPoint.first, altPoint.second)) {
-                return
+                succeeded = true
             }
         }
 
-        if (coveredByOverlay) {
-            // Avoid tapping directly onto ClickBot's own floating overlay
-            return
+        if (!succeeded && coveredByOverlay) {
+            // Briefly pass touches through overlay so the pixel underneath can be tapped cleanly
+            overlayManager?.setTemporaryPassthrough(true)
+            try {
+                delay(55L)
+                succeeded = dispatchHumanTap(rawX, rawY)
+            } finally {
+                overlayManager?.setTemporaryPassthrough(false)
+            }
+        } else if (!succeeded) {
+            succeeded = dispatchHumanTap(rawX, rawY)
+            if (!succeeded) {
+                succeeded = tryClickNodeOrParent(node)
+            }
         }
 
-        val tapped = dispatchHumanTap(rawX, rawY)
-        if (!tapped) {
-            tryClickNodeOrParent(node)
+        if (succeeded) {
+            consecutiveFailedTaps = 0
+        } else {
+            consecutiveFailedTaps++
+            RobotStateStore.addLog("Tsy nahomby ny tsindry ($consecutiveFailedTaps)", isError = true)
+            if (consecutiveFailedTaps >= 3) {
+                consecutiveFailedTaps = 0
+                isPaused = true
+                RobotStateStore.updateState(
+                    status = RobotRunStatus.PAUSED,
+                    detail = "Accessibilité tsy mikitika — vonoy dia velomy indray ny falieryzaoahhh!"
+                )
+                RobotStateStore.addLog(
+                    "Accessibilité voasakan'ny rafitra : vonoy dia velomy ao amin'ny Paramètres > Accessibilité",
+                    isError = true
+                )
+            }
         }
+        return succeeded
     }
 
     private fun findUnoccludedPoint(
@@ -1303,52 +1424,111 @@ class RobotAccessibilityService : AccessibilityService() {
         val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
-        return suspendCoroutine { cont ->
-            val dispatched = dispatchGesture(
-                gesture,
-                object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription?) {
-                        cont.resume(true)
-                    }
+        return withTimeoutOrNull(1800L) {
+            suspendCoroutine { cont ->
+                var resumed = false
+                val dispatched = dispatchGesture(
+                    gesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (!resumed) {
+                                resumed = true
+                                cont.resume(true)
+                            }
+                        }
 
-                    override fun onCancelled(gestureDescription: GestureDescription?) {
-                        cont.resume(false)
-                    }
-                },
-                null
-            )
-            if (!dispatched) {
-                cont.resume(false)
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (!resumed) {
+                                resumed = true
+                                cont.resume(false)
+                            }
+                        }
+                    },
+                    null
+                )
+                if (!dispatched && !resumed) {
+                    resumed = true
+                    cont.resume(false)
+                }
             }
+        } ?: false
+    }
+
+    private suspend fun refreshPrSocialInChrome(
+        nodes: List<ScreenNodeSnapshot>,
+        screenWidth: Int,
+        screenHeight: Int,
+        wasScrolledDown: Boolean
+    ) {
+        val refreshBtn = AccessibilityNodeFinder.findRefreshPageButton(nodes, screenHeight)
+        if (refreshBtn != null) {
+            tapSnapshot(refreshBtn)
+            waitForNextScreenOrTimeout(timeoutMs = 1400L) { nextNodes ->
+                AccessibilityNodeFinder.findInstagramTaskRow(nextNodes, screenHeight) != null ||
+                    AccessibilityNodeFinder.isTaskModalOpen(nextNodes)
+            }
+            return
+        }
+        if (wasScrolledDown) {
+            performVerticalSwipe(screenWidth, screenHeight, startYFraction = 0.35f, endYFraction = 0.78f, durationMs = 220L)
+            waitWithPauseSupport(120L)
+        }
+        // Fast pull-to-refresh gesture in Chrome
+        performVerticalSwipe(screenWidth, screenHeight, startYFraction = 0.26f, endYFraction = 0.80f, durationMs = 320L)
+        waitForNextScreenOrTimeout(timeoutMs = 1400L) { nextNodes ->
+            AccessibilityNodeFinder.findInstagramTaskRow(nextNodes, screenHeight) != null ||
+                AccessibilityNodeFinder.isTaskModalOpen(nextNodes)
         }
     }
 
     private suspend fun performGentleScrollDown(screenWidth: Int, screenHeight: Int) {
+        performVerticalSwipe(screenWidth, screenHeight, startYFraction = 0.70f, endYFraction = 0.38f, durationMs = 260L)
+    }
+
+    private suspend fun performVerticalSwipe(
+        screenWidth: Int,
+        screenHeight: Int,
+        startYFraction: Float,
+        endYFraction: Float,
+        durationMs: Long
+    ) {
         val x = (screenWidth * 0.5f)
-        val startY = (screenHeight * 0.70f)
-        val endY = (screenHeight * 0.38f)
+        val startY = (screenHeight * startYFraction)
+        val endY = (screenHeight * endYFraction)
         val path = Path().apply {
             moveTo(x, startY)
             lineTo(x, endY)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, 420L))
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
             .build()
-        suspendCoroutine<Unit> { cont ->
-            val ok = dispatchGesture(
-                gesture,
-                object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription?) {
-                        cont.resume(Unit)
-                    }
+        withTimeoutOrNull(durationMs + 1500L) {
+            suspendCoroutine<Unit> { cont ->
+                var resumed = false
+                val ok = dispatchGesture(
+                    gesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (!resumed) {
+                                resumed = true
+                                cont.resume(Unit)
+                            }
+                        }
 
-                    override fun onCancelled(gestureDescription: GestureDescription?) {
-                        cont.resume(Unit)
-                    }
-                },
-                null
-            )
-            if (!ok) cont.resume(Unit)
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (!resumed) {
+                                resumed = true
+                                cont.resume(Unit)
+                            }
+                        }
+                    },
+                    null
+                )
+                if (!ok && !resumed) {
+                    resumed = true
+                    cont.resume(Unit)
+                }
+            }
         }
     }
 

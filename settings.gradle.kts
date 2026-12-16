@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "ClickBot"
+rootProject.name = "falieryzaoahhh"
 
 include(":app")
