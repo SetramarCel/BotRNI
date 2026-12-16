@@ -25,7 +25,7 @@ enum class InstagramTaskKind {
 
 object AccessibilityNodeFinder {
 
-    private const val MAX_DEPTH = 80
+    private const val MAX_DEPTH = 120
     private const val MAX_NODES = 3000
 
     private val whitespaceRegex = Regex("\\s+")
@@ -37,17 +37,25 @@ object AccessibilityNodeFinder {
             .replace(whitespaceRegex, " ")
             .trim()
 
-    fun collectVisibleNodes(root: AccessibilityNodeInfo?): List<ScreenNodeSnapshot> {
+    fun collectVisibleNodes(
+        root: AccessibilityNodeInfo?,
+        allowScreenBoundsFallback: Boolean = false,
+        screenWidth: Int = 1080,
+        screenHeight: Int = 2400
+    ): List<ScreenNodeSnapshot> {
         if (root == null) return emptyList()
         val result = ArrayList<ScreenNodeSnapshot>(128)
-        traverse(root, 0, result)
+        traverse(root, 0, result, allowScreenBoundsFallback, screenWidth, screenHeight)
         return result
     }
 
     private fun traverse(
         node: AccessibilityNodeInfo,
         depth: Int,
-        out: MutableList<ScreenNodeSnapshot>
+        out: MutableList<ScreenNodeSnapshot>,
+        allowScreenBoundsFallback: Boolean,
+        screenWidth: Int,
+        screenHeight: Int
     ) {
         if (depth > MAX_DEPTH || out.size >= MAX_NODES) return
 
@@ -66,7 +74,15 @@ object AccessibilityNodeFinder {
             bounds.width() in 20..500 &&
             bounds.height() in 20..350
         val keepUnlabeledActionNode = combined.isEmpty() && (isCompactClickable || viewId.isNotEmpty())
-        if (node.isVisibleToUser && !bounds.isEmpty && bounds.width() > 2 && bounds.height() > 2 &&
+        val inScreenBounds = !bounds.isEmpty &&
+            bounds.width() > 2 &&
+            bounds.height() > 2 &&
+            bounds.right > 0 &&
+            bounds.left < screenWidth &&
+            bounds.bottom > 0 &&
+            bounds.top < screenHeight
+        val isVisible = node.isVisibleToUser || (allowScreenBoundsFallback && inScreenBounds)
+        if (isVisible && !bounds.isEmpty && bounds.width() > 2 && bounds.height() > 2 &&
             (combined.isNotEmpty() || keepUnlabeledActionNode)
         ) {
             out.add(
@@ -87,7 +103,7 @@ object AccessibilityNodeFinder {
         val count = node.childCount
         for (i in 0 until count) {
             val child = node.getChild(i) ?: continue
-            traverse(child, depth + 1, out)
+            traverse(child, depth + 1, out, allowScreenBoundsFallback, screenWidth, screenHeight)
         }
     }
 
@@ -97,8 +113,8 @@ object AccessibilityNodeFinder {
         val candidates = filter(predicate)
         if (candidates.isEmpty()) return null
         val visibleReasonable = candidates.filter {
-            it.bounds.width() >= 20 &&
-                it.bounds.height() >= 16 &&
+            it.bounds.width() >= 16 &&
+                it.bounds.height() >= 10 &&
                 it.bounds.top >= 0 &&
                 it.bounds.centerX() > 0 &&
                 it.bounds.centerY() > 40
@@ -319,8 +335,8 @@ object AccessibilityNodeFinder {
                     label.contains("jaime sur instagram")) &&
                     snap.bounds.top >= minTop &&
                     snap.bounds.bottom <= maxBottom &&
-                    snap.bounds.width() >= 20 &&
-                    snap.bounds.height() in 16..maxRowHeight
+                    snap.bounds.width() >= 16 &&
+                    snap.bounds.height() in 10..maxRowHeight
             }
             .sortedWith(
                 compareBy<ScreenNodeSnapshot>(

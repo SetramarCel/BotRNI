@@ -297,9 +297,9 @@ class RobotAccessibilityService : AccessibilityService() {
 
             val root = activeRootOrBestWindow()
             val pkg = root?.packageName?.toString().orEmpty()
-            val nodes = AccessibilityNodeFinder.collectVisibleNodes(root)
             val dm = resources.displayMetrics
             val (screenWidth, screenHeight) = getRealScreenSize()
+            val nodes = collectSmartNodes(root, screenWidth, screenHeight)
 
             // 0. Check if Android opened an "Ouvrir avec" chooser for Instagram Lite
             val chooserTarget = AccessibilityNodeFinder.findAppChooserInstagram(nodes)
@@ -783,11 +783,11 @@ class RobotAccessibilityService : AccessibilityService() {
                         detail = if (noTasksText) {
                             "Tsy misy tâche — mi-actualiser pr.social…"
                         } else {
-                            "Attente chargement page Chrome (${elapsedSec}s)…"
+                            "Chrome (${nodes.size} nœuds) — miandry (${elapsedSec}s)…"
                         }
                     )
                     if (lastLoggedWaitingMsg != "chrome_wait" && elapsedMs >= 1200L) {
-                        RobotStateStore.addLog("Chrome: recherche tâche (${nodes.size} nœuds)")
+                        RobotStateStore.addLog("Chrome [$pkg]: ${nodes.size} nœuds hita")
                         lastLoggedWaitingMsg = "chrome_wait"
                     }
 
@@ -1284,14 +1284,41 @@ class RobotAccessibilityService : AccessibilityService() {
         predicate: (List<ScreenNodeSnapshot>) -> Boolean
     ) {
         val deadline = System.currentTimeMillis() + timeoutMs
+        val (realW, realH) = getRealScreenSize()
         delay(80L)
         while (System.currentTimeMillis() < deadline && !isStopRequested) {
             while (isPaused && !isStopRequested) delay(100L)
             if (isStopRequested) return
-            val nodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+            val nodes = collectSmartNodes(activeRootOrBestWindow(), realW, realH)
             if (predicate(nodes)) return
             delay(100L)
         }
+    }
+
+    private fun collectSmartNodes(
+        root: AccessibilityNodeInfo?,
+        screenWidth: Int,
+        screenHeight: Int
+    ): List<ScreenNodeSnapshot> {
+        val pkg = root?.packageName?.toString().orEmpty()
+        val nodes = AccessibilityNodeFinder.collectVisibleNodes(root)
+        if (isBrowserPackage(pkg) &&
+            (!AccessibilityNodeFinder.isOnPrSocialPage(nodes) ||
+                (AccessibilityNodeFinder.findInstagramTaskRow(nodes, screenHeight) == null &&
+                    !AccessibilityNodeFinder.isTaskModalOpen(nodes) &&
+                    AccessibilityNodeFinder.findPrSocialBottomTab(nodes, "solde", screenHeight) == null))
+        ) {
+            val fallbackNodes = AccessibilityNodeFinder.collectVisibleNodes(
+                root = root,
+                allowScreenBoundsFallback = true,
+                screenWidth = screenWidth,
+                screenHeight = screenHeight
+            )
+            if (fallbackNodes.size > nodes.size) {
+                return fallbackNodes
+            }
+        }
+        return nodes
     }
 
     private suspend fun waitWithPauseSupport(durationMs: Long) {
@@ -1351,7 +1378,7 @@ class RobotAccessibilityService : AccessibilityService() {
             // Briefly pass touches through overlay so the pixel underneath gets the exact center touch gesture
             overlayManager?.setTemporaryPassthrough(true)
             try {
-                delay(145L)
+                delay(160L)
                 succeeded = dispatchHumanTap(rawX, rawY)
             } finally {
                 overlayManager?.setTemporaryPassthrough(false)
@@ -1457,8 +1484,11 @@ class RobotAccessibilityService : AccessibilityService() {
         val x = (rawX + Random.nextInt(-jitterPx, jitterPx + 1)).coerceIn(8, realW - 8)
         val y = (rawY + Random.nextInt(-jitterPx, jitterPx + 1)).coerceIn(8, realH - 8)
 
-        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        val duration = Random.nextLong(65L, 100L)
+        val path = Path().apply {
+            moveTo(x.toFloat(), y.toFloat())
+            lineTo((x + 1f).coerceAtMost(realW - 1f), (y + 1f).coerceAtMost(realH - 1f))
+        }
+        val duration = Random.nextLong(70L, 105L)
         val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
@@ -1478,6 +1508,7 @@ class RobotAccessibilityService : AccessibilityService() {
                         override fun onCancelled(gestureDescription: GestureDescription?) {
                             if (!resumed) {
                                 resumed = true
+                                RobotStateStore.addLog("Geste annulé à ($x, $y)", isError = true)
                                 cont.resume(false)
                             }
                         }
@@ -1486,6 +1517,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 )
                 if (!dispatched && !resumed) {
                     resumed = true
+                    RobotStateStore.addLog("Geste rejeté par le système ($x, $y)", isError = true)
                     cont.resume(false)
                 }
             }
@@ -1642,17 +1674,27 @@ class RobotAccessibilityService : AccessibilityService() {
 
     private fun activeRootOrBestWindow(): AccessibilityNodeInfo? {
         val active = rootInActiveWindow
-        if (active != null && active.packageName?.toString() != packageName) {
+        val activePkg = active?.packageName?.toString().orEmpty()
+        if (active != null && activePkg.isNotEmpty() && activePkg != packageName && active.childCount > 0) {
             return active
         }
         val appRoot = runCatching {
             val candidates = windows.orEmpty().filter { win ->
-                val winPkg = win.root?.packageName?.toString().orEmpty()
+                val winRoot = win.root
+                val winPkg = winRoot?.packageName?.toString().orEmpty()
                 win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
                     winPkg.isNotEmpty() &&
-                    winPkg != packageName
+                    winPkg != packageName &&
+                    winRoot.childCount > 0
             }
-            (candidates.firstOrNull { it.isActive || it.isFocused } ?: candidates.firstOrNull())?.root
+            (candidates.firstOrNull {
+                val p = it.root?.packageName?.toString().orEmpty()
+                (it.isActive || it.isFocused) && (isBrowserPackage(p) || isInstagramPackage(p))
+            } ?: candidates.firstOrNull { it.isActive || it.isFocused }
+                ?: candidates.firstOrNull {
+                    val p = it.root?.packageName?.toString().orEmpty()
+                    isBrowserPackage(p) || isInstagramPackage(p)
+                } ?: candidates.firstOrNull())?.root
         }.getOrNull()
         return appRoot ?: active
     }
