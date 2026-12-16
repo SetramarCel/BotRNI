@@ -1320,10 +1320,8 @@ class RobotAccessibilityService : AccessibilityService() {
         val coveredByOverlay = paddedOverlay?.contains(rawX, rawY) == true
 
         var succeeded = false
-        if (coveredByOverlay || preferNodeClickFirst) {
-            if (tryClickNodeOrParent(node)) {
-                succeeded = true
-            }
+        if (preferNodeClickFirst) {
+            succeeded = tryClickNodeOrParent(node)
         }
 
         if (!succeeded && coveredByOverlay && paddedOverlay != null && bounds != null) {
@@ -1334,13 +1332,16 @@ class RobotAccessibilityService : AccessibilityService() {
         }
 
         if (!succeeded && coveredByOverlay) {
-            // Briefly pass touches through overlay so the pixel underneath can be tapped cleanly
+            // Briefly pass touches through overlay so the pixel underneath gets a real touch gesture
             overlayManager?.setTemporaryPassthrough(true)
             try {
                 delay(55L)
                 succeeded = dispatchHumanTap(rawX, rawY)
             } finally {
                 overlayManager?.setTemporaryPassthrough(false)
+            }
+            if (!succeeded) {
+                succeeded = tryClickNodeOrParent(node)
             }
         } else if (!succeeded) {
             succeeded = dispatchHumanTap(rawX, rawY)
