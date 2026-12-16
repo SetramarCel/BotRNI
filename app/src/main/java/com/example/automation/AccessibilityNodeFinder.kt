@@ -213,8 +213,46 @@ object AccessibilityNodeFinder {
                 l.contains("plus de tache") ||
                 l.contains("aucune mission") ||
                 l.contains("revenez plus tard") ||
+                l.contains("c'est tout pour l'instant") ||
+                l.contains("nouvelles tâches apparaissent") ||
+                l.contains("nouvelles taches apparaissent") ||
                 l.contains("no tasks")
         }
+    }
+
+    fun findPrSocialBottomTab(
+        nodes: List<ScreenNodeSnapshot>,
+        targetTab: String,
+        screenHeight: Int
+    ): ScreenNodeSnapshot? {
+        val minTop = (screenHeight * 0.76f).toInt()
+        val maxBottom = (screenHeight * 0.96f).toInt()
+        val wantSolde = targetTab.equals("solde", ignoreCase = true)
+
+        return nodes
+            .filter { snap ->
+                if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@filter false
+                if (snap.bounds.width() < 20 || snap.bounds.height() !in 12..(screenHeight * 0.20f).toInt()) {
+                    return@filter false
+                }
+                val t = norm(snap.text).lowercase()
+                val d = norm(snap.contentDesc).lowercase()
+                val l = norm(snap.combinedLabel).lowercase()
+                if (wantSolde) {
+                    t == "solde" || d == "solde" || l == "solde"
+                } else {
+                    t == "tâches" || t == "taches" ||
+                        d == "tâches" || d == "taches" ||
+                        l == "tâches" || l == "taches"
+                }
+            }
+            .sortedWith(
+                compareBy<ScreenNodeSnapshot>(
+                    { !it.isClickable },
+                    { it.bounds.width().toLong() * it.bounds.height().toLong() }
+                )
+            )
+            .firstOrNull()
     }
 
     fun findRefreshPageButton(
@@ -258,7 +296,7 @@ object AccessibilityNodeFinder {
     ): ScreenNodeSnapshot? {
         if (isTaskModalOpen(nodes)) return null
         val minTop = (screenHeight * 0.14f).toInt()
-        val maxBottom = (screenHeight * 0.94f).toInt()
+        val maxBottom = (screenHeight * 0.84f).toInt()
         val maxRowHeight = (screenHeight * 0.30f).toInt()
 
         val directTask = nodes
@@ -285,7 +323,16 @@ object AccessibilityNodeFinder {
             .firstOrNull()
         if (directTask != null) return directTask
 
-        // Fallback: pr.social/tasks collapsed category card ("Instagram" + "29 tâches")
+        // If the Instagram filter section (Type / Tri dropdowns) is already expanded, there are simply 0 tasks.
+        val isFilterBarExpanded = nodes.any { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            snap.bounds.top in minTop..maxBottom &&
+                (l == "type" || l == "tri" || l.startsWith("type ") || l.startsWith("tri ") ||
+                    l == "tous" || l.contains("les mieux pa"))
+        }
+        if (isFilterBarExpanded) return null
+
+        // Fallback: pr.social/tasks collapsed category card ("Instagram" + ">0 tâches")
         val igHeaders = nodes.filter { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             (l == "instagram" || l.startsWith("instagram ") || l.startsWith("instagram\n")) &&
@@ -297,9 +344,12 @@ object AccessibilityNodeFinder {
         }
         val tacheNodes = nodes.filter { snap ->
             val l = norm(snap.combinedLabel).lowercase()
+            val hasZeroCount = l.startsWith("0 ") || l.contains(" 0 tâche") || l.contains(" 0 tache") || l.contains(" 0 task")
             (l.contains("tâche") || l.contains("tache") || l.contains("task")) &&
                 !l.equals("tâches", ignoreCase = true) &&
                 !l.equals("taches", ignoreCase = true) &&
+                !l.contains("@") &&
+                !hasZeroCount &&
                 snap.bounds.top >= minTop &&
                 snap.bounds.bottom <= maxBottom
         }
@@ -319,6 +369,11 @@ object AccessibilityNodeFinder {
                 l.contains("abonnement sur instagram") ||
                 l.contains("j'aime sur instagram") ||
                 l.contains("mes tâches") ||
+                l == "solde" ||
+                l == "tâches" ||
+                l.contains("associer un compte") ||
+                l.contains("c'est tout pour l'instant") ||
+                l.contains("places :") ||
                 l.contains("vérifier mon abonnement") ||
                 l.contains("verifier mon abonnement") ||
                 l.contains("vérifier mon j'aime") ||
