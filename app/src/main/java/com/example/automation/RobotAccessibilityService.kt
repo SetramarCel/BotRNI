@@ -496,9 +496,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     val preferDomClick = (sameChromeActionAttempts % 2 == 0)
 
                     val verifyLabel = verifyBtn.combinedLabel.ifBlank { "Vérifier" }
-                    val isFollowVerify = currentTaskKind == InstagramTaskKind.FOLLOW ||
-                        verifyLabel.contains("abonnement", ignoreCase = true)
-                    if (isFollowVerify && !hasWaitedPostFollowVerifyDelay) {
+                    if (!hasWaitedPostFollowVerifyDelay) {
                         val sinceReturnMs = if (returnedToChromeAtMs > 0L) {
                             System.currentTimeMillis() - returnedToChromeAtMs
                         } else {
@@ -1053,7 +1051,7 @@ class RobotAccessibilityService : AccessibilityService() {
             density = density
         )
         val maxTopBarWaitMs = minOf(currentConfig.loadingTimeoutSeconds * 1000L, 6_500L)
-        val minLikeSettleMs = 950L
+        val minLikeSettleMs = 1150L
         if ((hasTopLoadingBar && timeInIgMs < maxTopBarWaitMs) || timeInIgMs < minLikeSettleMs) {
             return false
         }
@@ -1061,19 +1059,37 @@ class RobotAccessibilityService : AccessibilityService() {
         val likeBtn = AccessibilityNodeFinder.findInstagramLikeButton(nodes, screenWidth, screenHeight)
         if (likeBtn != null) {
             RobotStateStore.updateState(
+                status = RobotRunStatus.WAITING_LOADING,
+                step = WorkflowStep.WAIT_AND_SUIVRE,
+                detail = "Mijery tsara ny toerana J'aime…"
+            )
+            // Brief settle check so any upward layout shift finishes before tapping
+            waitWithPauseSupport(180L)
+            if (isStopRequested || isPaused) return true
+
+            var freshLikeNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+            var freshLikeBtn = AccessibilityNodeFinder.findInstagramLikeButton(
+                freshLikeNodes,
+                screenWidth,
+                screenHeight
+            ) ?: return false
+            if (kotlin.math.abs(freshLikeBtn.tapY - likeBtn.tapY) > (6 * density).toInt()) {
+                waitWithPauseSupport(200L)
+                if (isStopRequested || isPaused) return true
+                freshLikeNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                freshLikeBtn = AccessibilityNodeFinder.findInstagramLikeButton(
+                    freshLikeNodes,
+                    screenWidth,
+                    screenHeight
+                ) ?: return false
+            }
+
+            RobotStateStore.updateState(
                 status = RobotRunStatus.RUNNING,
                 step = WorkflowStep.WAIT_AND_SUIVRE,
                 detail = "Chargement terminé — clic sur J'aime"
             )
             RobotStateStore.addLog("Clic sur J'aime (Instagram Lite)")
-
-            if (isStopRequested || isPaused) return true
-
-            val freshLikeBtn = AccessibilityNodeFinder.findInstagramLikeButton(
-                AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow()),
-                screenWidth,
-                screenHeight
-            ) ?: likeBtn
             tapSnapshot(freshLikeBtn)
 
             RobotStateStore.updateState(
@@ -1157,21 +1173,49 @@ class RobotAccessibilityService : AccessibilityService() {
         )
         if (fallbackHeart != null) {
             RobotStateStore.updateState(
-                status = RobotRunStatus.RUNNING,
+                status = RobotRunStatus.WAITING_LOADING,
                 step = WorkflowStep.WAIT_AND_SUIVRE,
-                detail = "Chargement terminé — clic sur cœur J'aime"
+                detail = "Mijery tsara ny cœur J'aime…"
             )
-            RobotStateStore.addLog("Clic sur cœur J'aime (Reels)")
-
+            // Brief settle check so upward Reels caption/layout shifts finish & labeled heart can populate
+            waitWithPauseSupport(240L)
             if (isStopRequested || isPaused) return true
 
-            val freshNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
-            val freshLabeledLike = AccessibilityNodeFinder.findInstagramLikeButton(
+            var freshNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+            var freshLabeledLike = AccessibilityNodeFinder.findInstagramLikeButton(
                 freshNodes,
                 screenWidth,
                 screenHeight
             )
+            if (freshLabeledLike == null && !AccessibilityNodeFinder.isAlreadyLikedOnInstagram(freshNodes, screenHeight)) {
+                val secondCheck = AccessibilityNodeFinder.findReelsHeartFallbackPoint(
+                    nodes = freshNodes,
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight,
+                    density = density
+                )
+                if (secondCheck != null &&
+                    kotlin.math.abs(secondCheck.first.second - fallbackHeart.first.second) > (6 * density).toInt()
+                ) {
+                    // Heart shifted vertically — wait once more to lock on the settled coordinates
+                    waitWithPauseSupport(220L)
+                    if (isStopRequested || isPaused) return true
+                    freshNodes = AccessibilityNodeFinder.collectVisibleNodes(activeRootOrBestWindow())
+                    freshLabeledLike = AccessibilityNodeFinder.findInstagramLikeButton(
+                        freshNodes,
+                        screenWidth,
+                        screenHeight
+                    )
+                }
+            }
+
             if (freshLabeledLike != null) {
+                RobotStateStore.updateState(
+                    status = RobotRunStatus.RUNNING,
+                    step = WorkflowStep.WAIT_AND_SUIVRE,
+                    detail = "Chargement terminé — clic sur J'aime"
+                )
+                RobotStateStore.addLog("Clic sur J'aime (Instagram Lite)")
                 tapSnapshot(freshLabeledLike)
             } else if (!AccessibilityNodeFinder.isAlreadyLikedOnInstagram(freshNodes, screenHeight)) {
                 val refreshedFallback = AccessibilityNodeFinder.findReelsHeartFallbackPoint(
@@ -1179,8 +1223,14 @@ class RobotAccessibilityService : AccessibilityService() {
                     screenWidth = screenWidth,
                     screenHeight = screenHeight,
                     density = density
-                ) ?: fallbackHeart
+                ) ?: return false
                 val (pt, snap) = refreshedFallback
+                RobotStateStore.updateState(
+                    status = RobotRunStatus.RUNNING,
+                    step = WorkflowStep.WAIT_AND_SUIVRE,
+                    detail = "Chargement terminé — clic sur cœur J'aime"
+                )
+                RobotStateStore.addLog("Clic sur cœur J'aime (Reels)")
                 tapAtPointOrNode(
                     rawX = pt.first,
                     rawY = pt.second,

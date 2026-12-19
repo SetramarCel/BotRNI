@@ -563,7 +563,7 @@ object AccessibilityNodeFinder {
         screenWidth: Int,
         screenHeight: Int
     ): ScreenNodeSnapshot? {
-        val minTop = (screenHeight * 0.14f).toInt()
+        val minTop = (screenHeight * 0.11f).toInt()
         val maxBottom = (screenHeight * 0.90f).toInt()
         val maxNodeHeight = (screenHeight * 0.25f).toInt()
 
@@ -631,8 +631,8 @@ object AccessibilityNodeFinder {
         density: Float
     ): Pair<Pair<Int, Int>, ScreenNodeSnapshot?>? {
         val railMinX = (screenWidth * 0.78f).toInt()
-        val railMinY = (screenHeight * 0.28f).toInt()
-        val railMaxY = (screenHeight * 0.72f).toInt()
+        val railMinY = (screenHeight * 0.16f).toInt()
+        val railMaxY = (screenHeight * 0.80f).toInt()
 
         // 1. Locate the topmost right-rail numeric counter (e.g. "16.6 K", "193 K")
         val countRegex = Regex("^[0-9][0-9.,\\s]*[kKmM]?$")
@@ -640,17 +640,20 @@ object AccessibilityNodeFinder {
             .filter { snap ->
                 val l = norm(snap.combinedLabel)
                 snap.bounds.centerX() >= railMinX &&
-                    snap.bounds.centerY() in (screenHeight * 0.34f).toInt()..(screenHeight * 0.64f).toInt() &&
+                    snap.bounds.top >= (screenHeight * 0.19f).toInt() &&
+                    snap.bounds.centerY() in (screenHeight * 0.20f).toInt()..(screenHeight * 0.78f).toInt() &&
                     l.isNotEmpty() &&
                     countRegex.matches(l)
             }
             .minByOrNull { it.bounds.top }
 
-        // 2. Check compact clickable icons on the right rail without known Comment/Share/Menu labels
+        // 2. Check compact clickable icons on the right rail without known Comment/Share/Menu/Header labels
         val excludedLabels = listOf(
             "comment", "republi", "repost", "partag", "share", "whatsapp",
             "option", "plus", "more", "menu", "suivre", "follow",
-            "caméra", "camera", "son", "audio", "muet", "mute", "retour", "back"
+            "caméra", "camera", "son", "audio", "muet", "mute",
+            "retour", "back", "fermer", "close", "enregistr", "save",
+            "bookmark", "recherch", "search", "envoyer", "send"
         )
         val maxHeartCenterY = topCounter?.bounds?.centerY() ?: railMaxY
         val minHeartCenterY = topCounter?.let {
@@ -661,6 +664,7 @@ object AccessibilityNodeFinder {
             val l = norm(snap.combinedLabel).lowercase()
             snap.isClickable &&
                 snap.bounds.centerX() >= railMinX &&
+                snap.bounds.top >= railMinY &&
                 snap.bounds.centerY() in minHeartCenterY..maxHeartCenterY &&
                 snap.bounds.width() in 20..(screenWidth * 0.24f).toInt() &&
                 snap.bounds.height() in 20..(screenHeight * 0.14f).toInt() &&
@@ -686,7 +690,7 @@ object AccessibilityNodeFinder {
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int
     ): Boolean {
-        val minTop = (screenHeight * 0.14f).toInt()
+        val minTop = (screenHeight * 0.11f).toInt()
         val maxBottom = (screenHeight * 0.90f).toInt()
 
         return nodes.any { snap ->
