@@ -504,7 +504,7 @@ class FloatingOverlayManager(
 
     fun getOverlayScreenBounds(): android.graphics.Rect? {
         val view = rootView ?: return null
-        if (view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) return null
+        if (!view.isAttachedToWindow || view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) return null
         val loc = IntArray(2)
         view.getLocationOnScreen(loc)
         return android.graphics.Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
@@ -513,6 +513,7 @@ class FloatingOverlayManager(
     fun setKeepScreenOn(keepOn: Boolean) {
         val view = rootView ?: return
         val params = layoutParams ?: return
+        if (!view.isAttachedToWindow) return
         val hasFlag = (params.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
         if (keepOn == hasFlag) return
         params.flags = if (keepOn) {
@@ -526,6 +527,7 @@ class FloatingOverlayManager(
     fun setTemporaryPassthrough(passthrough: Boolean) {
         val view = rootView ?: return
         val params = layoutParams ?: return
+        if (!view.isAttachedToWindow) return
         if (passthrough) {
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             view.visibility = View.INVISIBLE

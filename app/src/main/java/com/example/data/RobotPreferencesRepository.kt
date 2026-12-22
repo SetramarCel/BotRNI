@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "clickbot_prefs")
@@ -29,8 +28,6 @@ class RobotPreferencesRepository(private val context: Context) {
         val TOTAL_COMPLETED_TASKS = intPreferencesKey("total_completed_tasks")
         val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
         val USER_DISPLAY_NAME = stringPreferencesKey("user_display_name")
-        val ACCESS_CODE_HASH = stringPreferencesKey("access_code_hash")
-        val ACCESS_BOUND_DEVICE_ID = stringPreferencesKey("access_bound_device_id")
     }
 
     val configFlow: Flow<RobotConfig> = context.dataStore.data.map { prefs ->
@@ -94,38 +91,6 @@ class RobotPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.TOTAL_COMPLETED_TASKS] ?: 0
             prefs[Keys.TOTAL_COMPLETED_TASKS] = current + 1
-        }
-    }
-
-    fun isAccessUnlockedFlow(currentDeviceId: String): Flow<Boolean> =
-        context.dataStore.data.map { prefs ->
-            AccessCodeManager.isUnlockedForDevice(
-                storedHash = prefs[Keys.ACCESS_CODE_HASH],
-                storedDeviceId = prefs[Keys.ACCESS_BOUND_DEVICE_ID],
-                currentDeviceId = currentDeviceId
-            )
-        }
-
-    suspend fun isAccessUnlocked(currentDeviceId: String): Boolean {
-        val prefs = context.dataStore.data.first()
-        return AccessCodeManager.isUnlockedForDevice(
-            storedHash = prefs[Keys.ACCESS_CODE_HASH],
-            storedDeviceId = prefs[Keys.ACCESS_BOUND_DEVICE_ID],
-            currentDeviceId = currentDeviceId
-        )
-    }
-
-    suspend fun saveUnlockedAccessCode(codeHash: String, deviceId: String) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.ACCESS_CODE_HASH] = codeHash
-            prefs[Keys.ACCESS_BOUND_DEVICE_ID] = deviceId
-        }
-    }
-
-    suspend fun clearUnlockedAccessCode() {
-        context.dataStore.edit { prefs ->
-            prefs.remove(Keys.ACCESS_CODE_HASH)
-            prefs.remove(Keys.ACCESS_BOUND_DEVICE_ID)
         }
     }
 }

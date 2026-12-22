@@ -64,17 +64,35 @@ object AccessibilityNodeFinder {
         if (depth > MAX_DEPTH || out.size >= MAX_NODES) return
 
         val bounds = Rect()
-        node.getBoundsInScreen(bounds)
-        val text = node.text?.toString()?.trim().orEmpty()
-        val desc = node.contentDescription?.toString()?.trim().orEmpty()
-        val viewId = node.viewIdResourceName?.trim().orEmpty()
+        val text: String
+        val desc: String
+        val viewId: String
+        val className: String
+        val isSelected: Boolean
+        val isClickable: Boolean
+        val isVisibleToUser: Boolean
+        val childCount: Int
+        try {
+            node.getBoundsInScreen(bounds)
+            text = node.text?.toString()?.trim().orEmpty()
+            desc = node.contentDescription?.toString()?.trim().orEmpty()
+            viewId = node.viewIdResourceName?.trim().orEmpty()
+            className = node.className?.toString().orEmpty()
+            isSelected = node.isSelected
+            isClickable = node.isClickable
+            isVisibleToUser = node.isVisibleToUser
+            childCount = node.childCount
+        } catch (_: Exception) {
+            return
+        }
+
         val combined = when {
             text.isNotEmpty() && desc.isNotEmpty() && !text.equals(desc, ignoreCase = true) -> "$text $desc"
             text.isNotEmpty() -> text
             else -> desc
         }
 
-        val isCompactClickable = node.isClickable &&
+        val isCompactClickable = isClickable &&
             bounds.width() in 18..500 &&
             bounds.height() in 18..350
         val keepUnlabeledActionNode = combined.isEmpty() && (isCompactClickable || viewId.isNotEmpty())
@@ -85,7 +103,7 @@ object AccessibilityNodeFinder {
             bounds.left < screenWidth &&
             bounds.bottom > 0 &&
             bounds.top < screenHeight
-        val isVisible = node.isVisibleToUser || (allowScreenBoundsFallback && inScreenBounds)
+        val isVisible = isVisibleToUser || (allowScreenBoundsFallback && inScreenBounds)
         if (isVisible && !bounds.isEmpty && bounds.width() > 2 && bounds.height() > 2 &&
             (combined.isNotEmpty() || keepUnlabeledActionNode)
         ) {
@@ -94,19 +112,18 @@ object AccessibilityNodeFinder {
                     text = text,
                     contentDesc = desc,
                     combinedLabel = combined,
-                    className = node.className?.toString().orEmpty(),
+                    className = className,
                     viewId = viewId,
-                    isSelected = node.isSelected,
+                    isSelected = isSelected,
                     bounds = bounds,
-                    isClickable = node.isClickable,
+                    isClickable = isClickable,
                     node = node
                 )
             )
         }
 
-        val count = node.childCount
-        for (i in 0 until count) {
-            val child = node.getChild(i) ?: continue
+        for (i in 0 until childCount) {
+            val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
             traverse(child, depth + 1, out, allowScreenBoundsFallback, screenWidth, screenHeight)
         }
     }
@@ -761,30 +778,33 @@ object AccessibilityNodeFinder {
         while (stack.isNotEmpty() && visited < 1200) {
             val (node, depth) = stack.removeLast()
             visited++
-            if (node.isVisibleToUser) {
-                node.getBoundsInScreen(rect)
-                val cls = node.className?.toString()?.lowercase().orEmpty()
-                val vid = node.viewIdResourceName?.lowercase().orEmpty()
-                val w = rect.width()
-                val h = rect.height()
+            val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
+            if (visible) {
+                val readOk = runCatching { node.getBoundsInScreen(rect) }.isSuccess
+                if (readOk) {
+                    val cls = runCatching { node.className?.toString()?.lowercase().orEmpty() }.getOrDefault("")
+                    val vid = runCatching { node.viewIdResourceName?.lowercase().orEmpty() }.getOrDefault("")
+                    val w = rect.width()
+                    val h = rect.height()
 
-                if (rect.top in 0..maxProgressTop && w > 4 && h > 0) {
-                    val isProgressClass = cls.contains("progressbar") && h <= maxProgressHeight
-                    val isLoadingViewId = (vid.contains("progress") || vid.contains("loading") ||
-                        vid.contains("loader") || vid.contains("buffering")) && h <= maxProgressHeight
-                    val isThinTopScrubber = rect.top in minBarTop..maxScrubberTop &&
-                        h in 2..maxThinBarHeight &&
-                        rect.left <= (screenWidth * 0.08f).toInt() &&
-                        w in (screenWidth * 0.08f).toInt()..(screenWidth * 0.95f).toInt()
-                    if (isProgressClass || isLoadingViewId || isThinTopScrubber) {
-                        return true
+                    if (rect.top in 0..maxProgressTop && w > 4 && h > 0) {
+                        val isProgressClass = cls.contains("progressbar") && h <= maxProgressHeight
+                        val isLoadingViewId = (vid.contains("progress") || vid.contains("loading") ||
+                            vid.contains("loader") || vid.contains("buffering")) && h <= maxProgressHeight
+                        val isThinTopScrubber = rect.top in minBarTop..maxScrubberTop &&
+                            h in 2..maxThinBarHeight &&
+                            rect.left <= (screenWidth * 0.08f).toInt() &&
+                            w in (screenWidth * 0.08f).toInt()..(screenWidth * 0.95f).toInt()
+                        if (isProgressClass || isLoadingViewId || isThinTopScrubber) {
+                            return true
+                        }
                     }
                 }
             }
             if (depth < 30) {
-                val count = node.childCount
+                val count = runCatching { node.childCount }.getOrDefault(0)
                 for (i in 0 until count) {
-                    val child = node.getChild(i) ?: continue
+                    val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
                     stack.addLast(child to (depth + 1))
                 }
             }
@@ -818,16 +838,19 @@ object AccessibilityNodeFinder {
                     l.contains("comment") || l.contains("partag") || l.contains("share") ||
                     l.contains("republi") || l.contains("repost") || l.contains("whatsapp") ||
                     l.contains("suivre") || l.contains("follow") ||
+                    l.contains("notification") || l.contains("profil") || l.contains("profile") ||
                     l.contains("sur instagram") || l.contains("confirmez") || l.contains("vérifier")
                 ) {
                     return@filter false
                 }
 
                 val isPureCounter = l.isNotEmpty() && l.first().isDigit() &&
-                    !l.contains("j'aime") && !l.contains("j'adore") && !l.contains("aime") && !l.contains("like")
+                    !l.contains("j'aime") && !l.contains("jaime") && !l.contains("j'adore") &&
+                    !l.contains("aime") && !l.contains("like")
                 if (isPureCounter) return@filter false
 
                 val isExactLike = t == "j'aime" || d == "j'aime" ||
+                    t == "jaime" || d == "jaime" ||
                     t == "j'adore" || d == "j'adore" ||
                     t == "aimer" || d == "aimer" ||
                     t == "aime" || d == "aime" ||
@@ -837,7 +860,7 @@ object AccessibilityNodeFinder {
                     t == "cœur" || d == "cœur"
 
                 val hasLikePhrase = { s: String ->
-                    (s.contains("j'aime") || s.contains("j'adore") ||
+                    (s.contains("j'aime") || s.contains("jaime") || s.contains("j'adore") ||
                         s.contains("mention j'aime") || s.contains("aimer ") ||
                         s.contains("bouton j'aime") || s.contains("like ") ||
                         s.contains("heart")) &&
