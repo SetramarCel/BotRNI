@@ -426,6 +426,7 @@ class FloatingOverlayManager(
             quoteBanner?.visibility = View.GONE
             stopQuoteRotation()
         }
+        setKeepScreenOn(isRunning)
         wasPausedState = isPaused
     }
 
@@ -507,6 +508,19 @@ class FloatingOverlayManager(
         val loc = IntArray(2)
         view.getLocationOnScreen(loc)
         return android.graphics.Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
+    }
+
+    fun setKeepScreenOn(keepOn: Boolean) {
+        val view = rootView ?: return
+        val params = layoutParams ?: return
+        val hasFlag = (params.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+        if (keepOn == hasFlag) return
+        params.flags = if (keepOn) {
+            params.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        } else {
+            params.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+        }
+        runCatching { windowManager.updateViewLayout(view, params) }
     }
 
     fun setTemporaryPassthrough(passthrough: Boolean) {

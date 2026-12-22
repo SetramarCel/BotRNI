@@ -2,17 +2,23 @@ package com.example.automation
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Path
 import android.os.Build
+import android.os.PowerManager
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.example.data.AccessCodeManager
 import com.example.data.BrokenLinkAction
+import com.example.data.OWNER_ADMIN_EMAIL
 import com.example.data.ReturnToChromeMode
 import com.example.data.RobotConfig
 import com.example.data.RobotPreferencesRepository
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +57,9 @@ class RobotAccessibilityService : AccessibilityService() {
     private var hasWaitedPostFollowVerifyDelay = false
     private var lastActionTimeMs = 0L
     private var consecutiveFailedTaps = 0
+    private var protectionPauseUntilMs = 0L
+    @Volatile
+    private var isDeviceAccessUnlocked = false
     @Volatile
     private var lastCreatorVoiceSpokenAtMs = 0L
 
@@ -58,6 +67,7 @@ class RobotAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val CREATOR_VOICE_REPEAT_INTERVAL_MS = 180_000L
+        private const val ACCOUNT_PROTECTION_EXTRA_SECONDS = 60L
     }
 
     override fun onServiceConnected() {
@@ -75,6 +85,13 @@ class RobotAccessibilityService : AccessibilityService() {
                 currentConfig = config
                 voiceEngine?.isVoiceEnabled = config.voiceEnabled
                 overlayManager?.setVisible(config.showFloatingOverlay)
+            }
+        }
+
+        val currentDeviceId = AccessCodeManager.getDeviceId(applicationContext)
+        serviceScope.launch {
+            preferencesRepository.isAccessUnlockedFlow(currentDeviceId).collect { unlocked ->
+                isDeviceAccessUnlocked = unlocked
             }
         }
 
@@ -167,7 +184,20 @@ class RobotAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun isOwnerSignedIn(): Boolean {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return false
+        return user.email.equals(OWNER_ADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
+    }
+
     private fun startOrResumeAutomation() {
+        if (!isDeviceAccessUnlocked && !isOwnerSignedIn()) {
+            RobotStateStore.updateState(
+                status = RobotRunStatus.IDLE,
+                detail = "Midira amin'ny Google ary ampidiro ny code ao anaty app falieryzaoahhh!"
+            )
+            RobotStateStore.addLog("Voasakana: midira sy ampidiro aloha ny code ao anaty app", isError = true)
+            return
+        }
         if (automationJob?.isActive == true) {
             if (isPaused) {
                 isPaused = false
@@ -190,6 +220,7 @@ class RobotAccessibilityService : AccessibilityService() {
         returnedToChromeAtMs = 0L
         hasWaitedPostFollowVerifyDelay = false
         consecutiveFailedTaps = 0
+        protectionPauseUntilMs = 0L
         RobotStateStore.resetSessionCompleted()
         RobotStateStore.updateState(
             status = RobotRunStatus.RUNNING,
@@ -234,6 +265,8 @@ class RobotAccessibilityService : AccessibilityService() {
         instagramEnteredAtMs = 0L
         returnedToChromeAtMs = 0L
         hasWaitedPostFollowVerifyDelay = false
+        protectionPauseUntilMs = 0L
+        overlayManager?.setKeepScreenOn(false)
         if (speakStop) {
             voiceEngine?.stopSpeaking()
         }
@@ -379,27 +412,20 @@ class RobotAccessibilityService : AccessibilityService() {
                         lastLoggedWaitingMsg = waitLogKey
                     }
 
-                    if (elapsedSec >= currentConfig.loadingTimeoutSeconds) {
+                    if (AccessibilityNodeFinder.isInstagramProfileUnavailable(nodes)) {
                         waitingSinceMs = 0L
-                        if (AccessibilityNodeFinder.isInstagramProfileUnavailable(nodes)) {
-                            handleBrokenInstagramProfile()
-                        } else {
-                            // Never leave Instagram Lite back to pr.social when target hasn't been followed or liked!
-                            isPaused = true
+                        handleBrokenInstagramProfile()
+                    } else {
+                        if (elapsedSec > 0 && elapsedSec % 20L == 0L && lastLoggedWaitingMsg != "ig_slow_$elapsedSec") {
                             val targetTag = when {
                                 isLikeMode -> "J'aime"
                                 expectedInstagramUsername != null -> "@$expectedInstagramUsername"
                                 else -> "Suivre"
                             }
-                            RobotStateStore.updateState(
-                                status = RobotRunStatus.PAUSED,
-                                step = WorkflowStep.WAIT_AND_SUIVRE,
-                                detail = "Tsy mbola voakitika ($targetTag) — mijanona eo aloha"
-                            )
-                            RobotStateStore.addLog("Pause: $targetTag tsy mbola voakitika", isError = true)
+                            RobotStateStore.addLog("Miandry chargement ela ($targetTag, ${elapsedSec}s) — mbola mitohy…")
+                            lastLoggedWaitingMsg = "ig_slow_$elapsedSec"
                         }
-                    } else {
-                        delay(130L)
+                        delay(160L)
                     }
                     continue
                 }
@@ -640,6 +666,64 @@ class RobotAccessibilityService : AccessibilityService() {
                         expectedInstagramUsername = null
                         returnedToChromeAtMs = 0L
                         hasWaitedPostFollowVerifyDelay = false
+                    }
+                    continue
+                }
+
+                // Priority B2: "Une pause pour protéger vos comptes" — wait cooldown + 60s before resuming
+                val protectionPause = AccessibilityNodeFinder.findAccountProtectionPause(nodes, screenHeight)
+                if (protectionPause != null) {
+                    waitingSinceMs = 0L
+                    lastLoggedWaitingMsg = ""
+                    scrollAttemptsOnTaskList = 0
+                    refreshAttemptsOnTaskList = 0
+                    soldeTachesCycleCount = 0
+                    lastChromeActionKey = ""
+                    sameChromeActionAttempts = 0
+                    countedNextTaskScreen = false
+                    hasVisitedInstagramForCurrentTask = false
+                    expectedInstagramUsername = null
+                    returnedToChromeAtMs = 0L
+                    hasWaitedPostFollowVerifyDelay = false
+
+                    val waitSeconds = if (protectionPause.remainingSeconds != null) {
+                        protectionPause.remainingSeconds + ACCOUNT_PROTECTION_EXTRA_SECONDS
+                    } else {
+                        ACCOUNT_PROTECTION_EXTRA_SECONDS
+                    }
+                    protectionPauseUntilMs = System.currentTimeMillis() + (waitSeconds * 1000L)
+
+                    val logMsg = if (protectionPause.remainingSeconds != null) {
+                        "Pause compte hita (${formatCooldownDuration(protectionPause.remainingSeconds)}) + 60s → miandry ${formatCooldownDuration(waitSeconds)}"
+                    } else {
+                        "Pause compte hita — miandry 60s alohan'ny hijerena indray"
+                    }
+                    RobotStateStore.addLog(logMsg)
+
+                    val resumed = waitForAccountProtectionCooldown(protectionPauseUntilMs)
+                    protectionPauseUntilMs = 0L
+                    if (!resumed || isStopRequested || isPaused) continue
+
+                    RobotStateStore.addLog("Tapitra ny pause (+60s) — manavao Solde → Tâches")
+                    val afterPauseNodes = collectSmartNodes(activeRootOrBestWindow(), screenWidth, screenHeight)
+                    val soldeAfter = AccessibilityNodeFinder.findPrSocialBottomTab(afterPauseNodes, "solde", screenHeight)
+                    val tachesAfter = AccessibilityNodeFinder.findPrSocialBottomTab(afterPauseNodes, "taches", screenHeight)
+                    if (soldeAfter != null || tachesAfter != null) {
+                        refreshViaSoldeAndTachesInChrome(
+                            screenWidth = screenWidth,
+                            screenHeight = screenHeight,
+                            density = dm.density,
+                            soldeTab = soldeAfter,
+                            tachesTab = tachesAfter,
+                            preferDomClick = false
+                        )
+                    } else {
+                        refreshPrSocialInChrome(
+                            nodes = afterPauseNodes,
+                            screenWidth = screenWidth,
+                            screenHeight = screenHeight,
+                            wasScrolledDown = false
+                        )
                     }
                     continue
                 }
@@ -963,18 +1047,27 @@ class RobotAccessibilityService : AccessibilityService() {
                 }
             }
 
-            // Otherwise wait briefly for active window to settle
+            // Otherwise wait patiently (never auto-pause to "Reprendre" during slow app switching)
             if (waitingSinceMs == 0L) waitingSinceMs = System.currentTimeMillis()
             val elapsed = (System.currentTimeMillis() - waitingSinceMs) / 1000L
-            if (elapsed >= currentConfig.loadingTimeoutSeconds) {
-                RobotStateStore.updateState(
-                    status = RobotRunStatus.PAUSED,
-                    detail = "En pause : revenez sur pr.social/tasks dans Chrome"
-                )
-                isPaused = true
-                waitingSinceMs = 0L
+            val pm = getSystemService(POWER_SERVICE) as? PowerManager
+            val km = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
+            val screenLocked = (pm != null && !pm.isInteractive) || (km != null && km.isKeyguardLocked)
+            RobotStateStore.updateState(
+                status = RobotRunStatus.WAITING_LOADING,
+                detail = if (screenLocked) {
+                    "Écran mikatona — sokafy dia mitohy"
+                } else {
+                    "Miandry Chrome / Instagram (${elapsed}s)…"
+                }
+            )
+            if (!screenLocked && elapsed >= 10L) {
+                RobotStateStore.addLog("Miverina manokatra Chrome (${elapsed}s)")
+                launchChrome()
+                waitForBrowserForeground(timeoutMs = 1500L)
+                waitingSinceMs = System.currentTimeMillis()
             } else {
-                delay(180L)
+                delay(220L)
             }
         }
     }
@@ -1078,15 +1171,15 @@ class RobotAccessibilityService : AccessibilityService() {
                 screenHeight
             )
             if (stillUnfollowed) {
-                // Stay right on Instagram Lite and pause rather than leaving without following!
-                isPaused = true
+                // Keep waiting & retrying automatically on slow network instead of pausing to "Reprendre"
                 RobotStateStore.updateState(
-                    status = RobotRunStatus.PAUSED,
+                    status = RobotRunStatus.WAITING_LOADING,
                     step = WorkflowStep.WAIT_AND_SUIVRE,
-                    detail = "Tsy mbola voakitika ny Suivre — mijanona eo aloha"
+                    detail = "Suivre mbola miandry réseau — manandrana indray…"
                 )
-                RobotStateStore.addLog("Suivre mbola hita — mijanona eo amin'ny Instagram", isError = true)
-                return true
+                RobotStateStore.addLog("Suivre mbola hita (réseau ela) — manandrana indray…")
+                waitWithPauseSupport(1400L)
+                return false
             }
 
             hasVisitedInstagramForCurrentTask = true
@@ -1279,14 +1372,15 @@ class RobotAccessibilityService : AccessibilityService() {
                 screenHeight
             ) != null && !AccessibilityNodeFinder.isAlreadyLikedOnInstagram(finalNodes, screenHeight)
             if (stillNotLiked) {
-                isPaused = true
+                // Keep waiting & retrying automatically on slow network instead of pausing to "Reprendre"
                 RobotStateStore.updateState(
-                    status = RobotRunStatus.PAUSED,
+                    status = RobotRunStatus.WAITING_LOADING,
                     step = WorkflowStep.WAIT_AND_SUIVRE,
-                    detail = "Tsy mbola voakitika ny J'aime — mijanona eo aloha"
+                    detail = "J'aime mbola miandry réseau — manandrana indray…"
                 )
-                RobotStateStore.addLog("J'aime mbola tsy voakitika — mijanona eo amin'ny Instagram", isError = true)
-                return true
+                RobotStateStore.addLog("J'aime mbola hita (réseau ela) — manandrana indray…")
+                waitWithPauseSupport(1400L)
+                return false
             }
 
             hasVisitedInstagramForCurrentTask = true
@@ -1549,6 +1643,60 @@ class RobotAccessibilityService : AccessibilityService() {
         return nodes
     }
 
+    private suspend fun waitForAccountProtectionCooldown(deadlineMs: Long): Boolean {
+        var lastDisplayedSec = -1L
+        var notifiedLockedScreen = false
+        while (!isStopRequested) {
+            if (isPaused) {
+                delay(200L)
+                continue
+            }
+            val remainingMs = deadlineMs - System.currentTimeMillis()
+            if (remainingMs <= 0L) {
+                val pm = getSystemService(POWER_SERVICE) as? PowerManager
+                val km = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
+                val screenOffOrLocked = (pm != null && !pm.isInteractive) || (km != null && km.isKeyguardLocked)
+                if (screenOffOrLocked) {
+                    if (!notifiedLockedScreen) {
+                        notifiedLockedScreen = true
+                        RobotStateStore.updateState(
+                            status = RobotRunStatus.WAITING_LOADING,
+                            step = WorkflowStep.IDLE,
+                            detail = "Tapitra ny pause — sokafy ny écran dia mitohy"
+                        )
+                        RobotStateStore.addLog("Tapitra ny pause (+60s) — miandry fanokafana écran/code")
+                    }
+                    delay(500L)
+                    continue
+                }
+                return true
+            }
+            val remainingSec = (remainingMs + 999L) / 1000L
+            if (remainingSec != lastDisplayedSec) {
+                lastDisplayedSec = remainingSec
+                RobotStateStore.updateState(
+                    status = RobotRunStatus.WAITING_LOADING,
+                    step = WorkflowStep.IDLE,
+                    detail = "Pause compte — miverina afaka ${formatCooldownDuration(remainingSec)}"
+                )
+            }
+            delay(minOf(remainingMs, 1000L))
+        }
+        return false
+    }
+
+    private fun formatCooldownDuration(totalSeconds: Long): String {
+        val safe = totalSeconds.coerceAtLeast(0L)
+        val hours = safe / 3600L
+        val minutes = (safe % 3600L) / 60L
+        val seconds = safe % 60L
+        return when {
+            hours > 0L -> "${hours}h ${minutes.toString().padStart(2, '0')}m ${seconds.toString().padStart(2, '0')}s"
+            minutes > 0L -> "${minutes}m ${seconds.toString().padStart(2, '0')}s"
+            else -> "${seconds}s"
+        }
+    }
+
     private suspend fun waitWithPauseSupport(durationMs: Long) {
         val step = 100L
         var remaining = durationMs
@@ -1629,7 +1777,7 @@ class RobotAccessibilityService : AccessibilityService() {
         } else if (pauseOnRepeatedFailure) {
             consecutiveFailedTaps++
             RobotStateStore.addLog("Tsy nahomby ny tsindry ($consecutiveFailedTaps)", isError = true)
-            if (consecutiveFailedTaps >= 3) {
+            if (consecutiveFailedTaps >= 8) {
                 consecutiveFailedTaps = 0
                 isPaused = true
                 RobotStateStore.updateState(

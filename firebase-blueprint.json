@@ -1,0 +1,70 @@
+{
+  "entities": {
+    "LicenseCode": {
+      "title": "LicenseCode",
+      "description": "Single-device claim record keyed by the salted SHA-256 hash of one of the 30 issued access codes.",
+      "type": "object",
+      "properties": {
+        "boundDeviceId": {
+          "type": "string",
+          "description": "Android device ID that redeemed this access code."
+        },
+        "boundUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Google account that redeemed this code."
+        },
+        "boundAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp() when claimed."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE"],
+          "description": "Claim status."
+        }
+      },
+      "required": ["boundDeviceId", "boundUid", "boundAt", "status"]
+    },
+    "UserLicense": {
+      "title": "UserLicense",
+      "description": "Per-user record binding an authenticated user to their claimed license code and device ID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this record."
+        },
+        "codeHash": {
+          "type": "string",
+          "description": "Salted SHA-256 hash of the claimed access code."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Android device ID bound to this license."
+        },
+        "unlockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp() on initial unlock."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp() on last update."
+        }
+      },
+      "required": ["userId", "codeHash", "deviceId", "unlockedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/license_codes/{codeHash}": {
+      "schema": { "$ref": "#/entities/LicenseCode" },
+      "description": "Global claim registry guaranteeing each of the 30 access codes can only be redeemed on one device."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserLicense" },
+      "description": "Per-user license binding scoped strictly to the authenticated user."
+    }
+  }
+}

@@ -23,6 +23,10 @@ enum class InstagramTaskKind {
     LIKE
 }
 
+data class AccountProtectionPauseInfo(
+    val remainingSeconds: Long?
+)
+
 object AccessibilityNodeFinder {
 
     private const val MAX_DEPTH = 120
@@ -532,6 +536,11 @@ object AccessibilityNodeFinder {
                 l.contains("ecrivez un commentaire") ||
                 l.contains("laissez un commentaire") ||
                 l.contains("publiez un commentaire") ||
+                l.contains("une pause pour protéger") ||
+                l.contains("une pause pour proteger") ||
+                l.contains("pause pour protéger vos comptes") ||
+                l.contains("pause pour proteger vos comptes") ||
+                l.contains("limite horaire atteinte") ||
                 l.contains("mes tâches") ||
                 l == "solde" ||
                 l == "tâches" ||
@@ -552,6 +561,96 @@ object AccessibilityNodeFinder {
                 ((l.contains("tâche") || l.contains("task")) &&
                     nodes.any { it.combinedLabel.equals("Instagram", ignoreCase = true) })
         }
+    }
+
+    private val pauseHoursMinutesRegex = Regex("(\\d{1,2})\\s*(?:h|heure|heures)\\s*(\\d{1,2})?(?:\\s*(?:min|mn|minute|minutes|m))?", RegexOption.IGNORE_CASE)
+    private val pauseMinutesRegex = Regex("(\\d{1,4})\\s*(?:min|mn|minute|minutes)\\b", RegexOption.IGNORE_CASE)
+    private val pauseShortMinRegex = Regex("^\\s*(\\d{1,4})\\s*m\\s*$", RegexOption.IGNORE_CASE)
+    private val pauseSecondsRegex = Regex("(\\d{1,4})\\s*(?:s|sec|seconde|secondes)\\b", RegexOption.IGNORE_CASE)
+    private val pauseClockHhMmSsRegex = Regex("\\b(\\d{1,2}):(\\d{2}):(\\d{2})\\b")
+    private val pauseClockMmSsRegex = Regex("\\b(\\d{1,2}):(\\d{2})\\b")
+
+    fun findAccountProtectionPause(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int
+    ): AccountProtectionPauseInfo? {
+        val anchor = nodes.firstOrNull { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            l.contains("une pause pour protéger") ||
+                l.contains("une pause pour proteger") ||
+                l.contains("pause pour protéger vos comptes") ||
+                l.contains("pause pour proteger vos comptes") ||
+                l.contains("limite horaire atteinte") ||
+                l.contains("limite quotidienne atteinte")
+        } ?: return null
+
+        val minTop = (anchor.bounds.top - (screenHeight * 0.04f).toInt()).coerceAtLeast(0)
+        val maxBottom = anchor.bounds.bottom + (screenHeight * 0.25f).toInt()
+
+        val cardCandidates = nodes
+            .filter { snap ->
+                snap.bounds.top >= minTop && snap.bounds.top <= maxBottom
+            }
+            .sortedBy { it.bounds.top }
+
+        for (snap in cardCandidates) {
+            val l = norm(snap.combinedLabel).lowercase()
+            if (l.isEmpty() || l.contains("$") || l.contains("tâche") || l.contains("tache") ||
+                l.contains("réseau") || l.contains("reseau") || l.contains("places")
+            ) {
+                continue
+            }
+            // Do not read the limit count (e.g. "Limite horaire atteinte: 50.") as a duration.
+            if (l.contains("limite horaire") || l.contains("limite quotidienne")) continue
+            val parsed = parseCooldownDurationSeconds(l)
+            if (parsed != null && parsed > 0L) {
+                return AccountProtectionPauseInfo(remainingSeconds = parsed)
+            }
+        }
+
+        // Also check if the duration was embedded inside the anchor node itself (e.g. multi-line card node)
+        val anchorText = norm(anchor.combinedLabel).lowercase()
+            .replace(Regex("limite\\s+\\S+\\s+atteinte\\s*:?\\s*\\d+\\.?"), "")
+        val anchorParsed = parseCooldownDurationSeconds(anchorText)
+        return AccountProtectionPauseInfo(remainingSeconds = anchorParsed?.takeIf { it > 0L })
+    }
+
+    private fun parseCooldownDurationSeconds(label: String): Long? {
+        pauseClockHhMmSsRegex.find(label)?.let { m ->
+            val h = m.groupValues[1].toLongOrNull() ?: return@let
+            val min = m.groupValues[2].toLongOrNull() ?: return@let
+            val s = m.groupValues[3].toLongOrNull() ?: return@let
+            return h * 3600L + min * 60L + s
+        }
+        pauseClockMmSsRegex.find(label)?.let { m ->
+            val min = m.groupValues[1].toLongOrNull() ?: return@let
+            val s = m.groupValues[2].toLongOrNull() ?: return@let
+            return min * 60L + s
+        }
+        var total = 0L
+        var matchedAny = false
+        pauseHoursMinutesRegex.find(label)?.let { m ->
+            val h = m.groupValues[1].toLongOrNull() ?: 0L
+            val min = m.groupValues[2].toLongOrNull() ?: 0L
+            total += h * 3600L + min * 60L
+            matchedAny = true
+        }
+        if (!matchedAny) {
+            pauseMinutesRegex.find(label)?.let { m ->
+                total += (m.groupValues[1].toLongOrNull() ?: 0L) * 60L
+                matchedAny = true
+            } ?: pauseShortMinRegex.find(label)?.let { m ->
+                total += (m.groupValues[1].toLongOrNull() ?: 0L) * 60L
+                matchedAny = true
+            }
+        }
+        if (!matchedAny) {
+            pauseSecondsRegex.find(label)?.let { m ->
+                total += m.groupValues[1].toLongOrNull() ?: 0L
+                matchedAny = true
+            }
+        }
+        return if (matchedAny && total > 0L) total else null
     }
 
     private val usernameRegex = Regex("@([A-Za-z0-9._]{2,35})")
