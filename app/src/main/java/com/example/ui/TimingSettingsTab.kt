@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.BrokenLinkAction
+import com.example.data.BrowserProfileMode
 import com.example.data.ReturnToChromeMode
 import com.example.data.RobotConfig
 import com.example.ui.theme.EmberOrange
@@ -46,6 +48,7 @@ import kotlin.math.roundToInt
 @Composable
 fun TimingSettingsTab(
     config: RobotConfig,
+    onBrowserProfileModeChange: (BrowserProfileMode) -> Unit,
     onMinDelayChange: (Long) -> Unit,
     onMaxDelayChange: (Long) -> Unit,
     onFollowSettleDelayChange: (Long) -> Unit,
@@ -64,6 +67,55 @@ fun TimingSettingsTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.testTag("browser_mode_settings_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = EmberOrange,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Mode Navigateur (Chrome / Firefox)",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                    BrowserProfileMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = config.browserProfileMode == mode,
+                                onClick = { onBrowserProfileModeChange(mode) },
+                                modifier = Modifier.testTag("browser_mode_${mode.name.lowercase()}")
+                            )
+                            Column(modifier = Modifier.padding(start = 6.dp)) {
+                                Text(mode.label, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,

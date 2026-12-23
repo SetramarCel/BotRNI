@@ -14,25 +14,45 @@ object VoiceCommandParser {
         if (cleaned.isEmpty()) return null
         val norm = normalize(cleaned)
 
-        // 1. Robot lifecycle commands (French + Malagasy + English)
+        // 1. Robot lifecycle commands (French + Malagasy + English, supporting Chrome/Firefox targeting)
+        val mentionsChrome = norm.contains("chrome") || norm.contains("chrone")
+        val mentionsFirefox = norm.contains("firefox") || norm.contains("forex")
         when {
             matchesAny(norm, "demarrer", "start", "alefa", "mandehana", "reprendre", "tohizo", "commencer robot", "lance robot") -> {
-                return ParsedVoiceIntent.EngineCommand(
-                    RobotCommand.START_OR_RESUME,
-                    "Manomboka ny robot"
-                )
+                val cmd = when {
+                    mentionsChrome && !mentionsFirefox -> RobotCommand.StartOrResume(RobotTarget.CHROME)
+                    mentionsFirefox && !mentionsChrome -> RobotCommand.StartOrResume(RobotTarget.FIREFOX)
+                    else -> RobotCommand.StartAll
+                }
+                val label = when (cmd) {
+                    is RobotCommand.StartOrResume -> "Manomboka ${cmd.target.displayName}"
+                    else -> "Manomboka ny robot 2"
+                }
+                return ParsedVoiceIntent.EngineCommand(cmd, label)
             }
             matchesAny(norm, "pause", "mijanona", "mijanona kely", "atsofony") -> {
-                return ParsedVoiceIntent.EngineCommand(
-                    RobotCommand.PAUSE,
-                    "Mijanona kely ny robot"
-                )
+                val cmd = when {
+                    mentionsChrome && !mentionsFirefox -> RobotCommand.Pause(RobotTarget.CHROME)
+                    mentionsFirefox && !mentionsChrome -> RobotCommand.Pause(RobotTarget.FIREFOX)
+                    else -> RobotCommand.PauseAll
+                }
+                val label = when (cmd) {
+                    is RobotCommand.Pause -> "Mijanona kely ${cmd.target.displayName}"
+                    else -> "Mijanona kely ny robot 2"
+                }
+                return ParsedVoiceIntent.EngineCommand(cmd, label)
             }
             matchesAny(norm, "stop", "ajanony", "ajanona", "tapaho", "janony", "arreter", "arrete") -> {
-                return ParsedVoiceIntent.EngineCommand(
-                    RobotCommand.STOP,
-                    "Najanona ny robot"
-                )
+                val cmd = when {
+                    mentionsChrome && !mentionsFirefox -> RobotCommand.Stop(RobotTarget.CHROME)
+                    mentionsFirefox && !mentionsChrome -> RobotCommand.Stop(RobotTarget.FIREFOX)
+                    else -> RobotCommand.StopAll
+                }
+                val label = when (cmd) {
+                    is RobotCommand.Stop -> "Najanona ${cmd.target.displayName}"
+                    else -> "Najanona ny robot 2"
+                }
+                return ParsedVoiceIntent.EngineCommand(cmd, label)
             }
             matchesAny(norm, "retour", "miverena", "miverina", "back", "precedent") -> {
                 return ParsedVoiceIntent.ActionRequest(

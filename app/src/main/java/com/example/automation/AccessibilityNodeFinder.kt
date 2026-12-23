@@ -181,8 +181,12 @@ object AccessibilityNodeFinder {
     fun findNextTaskButton(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
         return nodes.pickTightestMatch {
             val l = norm(it.combinedLabel)
-            l.contains("Tâche suivante", ignoreCase = true) ||
-                l.contains("Tache suivante", ignoreCase = true)
+            val lower = l.lowercase()
+            l.length <= 36 &&
+                !lower.contains("commentaire") &&
+                !lower.contains("après") &&
+                !lower.contains("apres") &&
+                (lower.contains("tâche suivante") || lower.contains("tache suivante"))
         }
     }
 
@@ -332,29 +336,59 @@ object AccessibilityNodeFinder {
     fun findStartTaskButton(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
         return nodes.pickTightestMatch { snap ->
             val l = norm(snap.combinedLabel).lowercase()
-            l.length <= 48 &&
-                !l.startsWith("@") &&
-                l.contains("commencer") &&
-                !l.contains("commencer dans") &&
-                !l.contains("commencée") &&
-                !l.contains("commencee")
+            if (l.length > 36 || l.startsWith("@")) return@pickTightestMatch false
+            if (l.contains("commencer dans") ||
+                l.contains("commencée") ||
+                l.contains("commencee") ||
+                l.contains("comment") ||
+                l.contains("pour commencer") ||
+                l.contains("avant de commencer") ||
+                l.contains("ne pas commencer") ||
+                l.contains("commentaire")
+            ) {
+                return@pickTightestMatch false
+            }
+            l == "commencer" ||
+                l == "commencer →" ||
+                l == "commencer la tâche" ||
+                l == "commencer la tache" ||
+                l == "commencer maintenant" ||
+                l.startsWith("commencer ")
         }
     }
 
-    fun findInstagramLinkNode(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
+    fun findInstagramLinkNode(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int = 2400,
+        windowBounds: Rect? = null
+    ): ScreenNodeSnapshot? {
+        if (!isTaskModalOpen(nodes)) return null
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val minTop = wb.top + (wb.height() * 0.14f).toInt()
         return nodes.pickTightestMatch { snap ->
-            val lower = snap.combinedLabel.lowercase()
-            lower.contains("www.instagram") ||
-                lower.contains("instagram.com/") ||
-                lower.contains("https://instagram")
+            val lower = norm(snap.combinedLabel).lowercase()
+            val vid = snap.viewId.lowercase()
+            val isUrlBar = vid.contains("url_bar") ||
+                vid.contains("location_bar") ||
+                vid.contains("url_field") ||
+                vid.contains("omnibox") ||
+                vid.contains("mozac_browser_toolbar_url")
+            !isUrlBar &&
+                snap.bounds.top >= minTop &&
+                !lower.contains("copier") &&
+                !lower.contains("copy") &&
+                (lower.contains("www.instagram") ||
+                    lower.contains("instagram.com/") ||
+                    lower.contains("https://instagram"))
         }
     }
 
     fun findCancelTaskButton(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
         return nodes.pickTightestMatch {
             val l = norm(it.combinedLabel)
-            l.contains("Annuler la tâche", ignoreCase = true) ||
-                l.contains("Annuler la tache", ignoreCase = true)
+            l.length <= 32 &&
+                (l.contains("Annuler la tâche", ignoreCase = true) ||
+                    l.contains("Annuler la tache", ignoreCase = true))
         }
     }
 
@@ -385,34 +419,126 @@ object AccessibilityNodeFinder {
         }
     }
 
+    private val sidebarTachesRegex = Regex("^t[âa]ches(?:\\s+\\d+)?$")
+
+    private fun resolveBounds(windowBounds: Rect?, width: Int, height: Int): Rect {
+        return if (windowBounds != null && !windowBounds.isEmpty && windowBounds.width() > 50 && windowBounds.height() > 50) {
+            windowBounds
+        } else {
+            Rect(0, 0, width.coerceAtLeast(1), height.coerceAtLeast(1))
+        }
+    }
+
+    fun isDesktopPrSocialLayout(
+        nodes: List<ScreenNodeSnapshot>,
+        screenWidth: Int,
+        screenHeight: Int,
+        windowBounds: Rect? = null
+    ): Boolean {
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val sidebarMaxX = wb.left + (wb.width() * 0.28f).toInt()
+        return nodes.any { snap ->
+            if (snap.bounds.centerX() > sidebarMaxX) return@any false
+            val l = norm(snap.combinedLabel).lowercase()
+            l == "tableau de bord" ||
+                l == "portefeuille" ||
+                l == "parrainage" ||
+                l == "profil et sécurité" ||
+                l == "profil et securite"
+        }
+    }
+
     fun findPrSocialBottomTab(
         nodes: List<ScreenNodeSnapshot>,
         targetTab: String,
-        screenHeight: Int
+        screenHeight: Int,
+        screenWidth: Int = 1080,
+        windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
-        val minTop = (screenHeight * 0.74f).toInt()
-        val maxBottom = (screenHeight * 0.98f).toInt()
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
         val wantSolde = targetTab.equals("solde", ignoreCase = true)
+        val isDesktop = isDesktopPrSocialLayout(nodes, screenWidth, screenHeight, wb)
 
-        return nodes
-            .filter { snap ->
-                if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@filter false
-                if (snap.bounds.width() < 20 || snap.bounds.height() !in 10..(screenHeight * 0.22f).toInt()) {
-                    return@filter false
+        // 1. Mobile bottom navigation bar ("Solde" / "Tâches") — ONLY when NOT in desktop sidebar layout
+        if (!isDesktop) {
+            val minTop = wb.top + (wb.height() * 0.72f).toInt()
+            val maxBottom = wb.top + (wb.height() * 0.99f).toInt()
+            val maxItemHeight = (wb.height() * 0.24f).toInt()
+            val mobileMatch = nodes
+                .filter { snap ->
+                    if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@filter false
+                    if (snap.bounds.width() < 20 || snap.bounds.height() !in 10..maxItemHeight) {
+                        return@filter false
+                    }
+                    val t = norm(snap.text).lowercase()
+                    val d = norm(snap.contentDesc).lowercase()
+                    val l = norm(snap.combinedLabel).lowercase()
+                    if (wantSolde) {
+                        t == "solde" || d == "solde" || l == "solde" ||
+                            t == "portefeuille" || d == "portefeuille" || l == "portefeuille"
+                    } else {
+                        t == "tâches" || t == "taches" ||
+                            d == "tâches" || d == "taches" ||
+                            l == "tâches" || l == "taches"
+                    }
                 }
-                val t = norm(snap.text).lowercase()
-                val d = norm(snap.contentDesc).lowercase()
-                val l = norm(snap.combinedLabel).lowercase()
-                if (wantSolde) {
-                    t == "solde" || d == "solde" || l == "solde"
-                } else {
-                    t == "tâches" || t == "taches" ||
+                .sortedWith(
+                    compareBy<ScreenNodeSnapshot>(
+                        { !it.isClickable },
+                        { it.bounds.width().toLong() * it.bounds.height().toLong() }
+                    )
+                )
+                .firstOrNull()
+            if (mobileMatch != null) return mobileMatch
+        }
+
+        // 2. Desktop ("version ordinateur") left sidebar ("Portefeuille"/"Tableau de bord" <-> "Tâches [N]")
+        // Keep sidebarMaxX tight (27% of window width) so the right-pane "Tâches" page heading is never mistaken for the sidebar button.
+        val sidebarMaxX = wb.left + (wb.width() * 0.27f).toInt()
+        val sidebarMinTop = wb.top + (wb.height() * 0.08f).toInt()
+        val sidebarMaxBottom = wb.top + (wb.height() * 0.96f).toInt()
+        val sidebarMaxHeight = (wb.height() * 0.16f).toInt()
+
+        val desktopCandidates = nodes.filter { snap ->
+            if (snap.bounds.centerX() > sidebarMaxX) return@filter false
+            if (snap.bounds.top < sidebarMinTop || snap.bounds.bottom > sidebarMaxBottom) return@filter false
+            if (snap.bounds.width() < 20 || snap.bounds.height() !in 10..sidebarMaxHeight) return@filter false
+
+            val t = norm(snap.text).lowercase()
+            val d = norm(snap.contentDesc).lowercase()
+            val l = norm(snap.combinedLabel).lowercase()
+
+            if (wantSolde) {
+                t == "portefeuille" || d == "portefeuille" || l == "portefeuille" ||
+                    t == "solde" || d == "solde" || l == "solde" ||
+                    t == "tableau de bord" || d == "tableau de bord" || l == "tableau de bord"
+            } else {
+                !l.contains("mes t") && !l.contains("·") &&
+                    (t == "tâches" || t == "taches" ||
                         d == "tâches" || d == "taches" ||
-                        l == "tâches" || l == "taches"
-                }
+                        sidebarTachesRegex.matches(l) ||
+                        sidebarTachesRegex.matches(t) ||
+                        sidebarTachesRegex.matches(d))
             }
+        }
+        return desktopCandidates
             .sortedWith(
                 compareBy<ScreenNodeSnapshot>(
+                    {
+                        if (wantSolde) {
+                            val l = norm(it.combinedLabel).lowercase()
+                            when {
+                                l.contains("portefeuille") -> 0
+                                l.contains("solde") -> 1
+                                else -> 2
+                            }
+                        } else {
+                            // Prefer the orange sidebar pill carrying a task count badge (e.g. "Tâches 6")
+                            val hasCountBadge = norm(it.combinedLabel).any { ch -> ch.isDigit() }
+                            if (hasCountBadge) 0 else 1
+                        }
+                    },
+                    { it.bounds.left },
                     { !it.isClickable },
                     { it.bounds.width().toLong() * it.bounds.height().toLong() }
                 )
@@ -422,9 +548,11 @@ object AccessibilityNodeFinder {
 
     fun findRefreshPageButton(
         nodes: List<ScreenNodeSnapshot>,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
-        val maxTop = (screenHeight * 0.85f).toInt()
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val maxTop = wb.top + (wb.height() * 0.85f).toInt()
         return nodes.pickTightestMatch { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             snap.bounds.top <= maxTop &&
@@ -464,12 +592,17 @@ object AccessibilityNodeFinder {
 
     fun findInstagramTaskRow(
         nodes: List<ScreenNodeSnapshot>,
-        screenHeight: Int
+        screenHeight: Int,
+        screenWidth: Int = 1080,
+        windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
         if (isTaskModalOpen(nodes)) return null
-        val minTop = (screenHeight * 0.14f).toInt()
-        val maxBottom = (screenHeight * 0.84f).toInt()
-        val maxRowHeight = (screenHeight * 0.30f).toInt()
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val isDesktop = isDesktopPrSocialLayout(nodes, screenWidth, screenHeight, wb)
+        val minTop = wb.top + (wb.height() * 0.10f).toInt()
+        val maxBottom = wb.top + (wb.height() * if (isDesktop) 0.96f else 0.86f).toInt()
+        val minLeft = if (isDesktop) wb.left + (wb.width() * 0.22f).toInt() else wb.left
+        val maxRowHeight = (wb.height() * 0.34f).toInt()
 
         val directTask = nodes
             .filter { snap ->
@@ -482,6 +615,7 @@ object AccessibilityNodeFinder {
                         label.contains("j'aime sur instagram") ||
                         label.contains("j'aime instagram") ||
                         label.contains("jaime sur instagram")) &&
+                    snap.bounds.centerX() >= minLeft &&
                     snap.bounds.top >= minTop &&
                     snap.bounds.bottom <= maxBottom &&
                     snap.bounds.width() >= 16 &&
@@ -501,6 +635,7 @@ object AccessibilityNodeFinder {
         val isFilterOrListShown = nodes.any { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             snap.bounds.top in minTop..maxBottom &&
+                snap.bounds.centerX() >= minLeft &&
                 (l == "type" || l == "tri" || l.startsWith("type ") || l.startsWith("tri ") ||
                     l == "tous" || l.contains("les mieux pa") ||
                     l.contains("associer un compte") ||
@@ -517,6 +652,7 @@ object AccessibilityNodeFinder {
             val l = norm(snap.combinedLabel).lowercase()
             (l == "instagram" || l.startsWith("instagram ") || l.startsWith("instagram\n")) &&
                 !l.contains("instagram.com") &&
+                snap.bounds.centerX() >= minLeft &&
                 snap.bounds.top >= minTop &&
                 snap.bounds.bottom <= maxBottom &&
                 snap.bounds.width() >= 20 &&
@@ -530,12 +666,13 @@ object AccessibilityNodeFinder {
                 !l.equals("taches", ignoreCase = true) &&
                 !l.contains("@") &&
                 !hasZeroCount &&
+                snap.bounds.centerX() >= minLeft &&
                 snap.bounds.top >= minTop &&
                 snap.bounds.bottom <= maxBottom
         }
         for (ig in igHeaders) {
             val paired = tacheNodes.any { t ->
-                kotlin.math.abs(t.bounds.centerY() - ig.bounds.centerY()) <= (screenHeight * 0.09f)
+                kotlin.math.abs(t.bounds.centerY() - ig.bounds.centerY()) <= (wb.height() * 0.11f)
             }
             if (paired) return ig
         }
@@ -559,6 +696,11 @@ object AccessibilityNodeFinder {
                 l.contains("pause pour proteger vos comptes") ||
                 l.contains("limite horaire atteinte") ||
                 l.contains("mes tâches") ||
+                l == "tableau de bord" ||
+                l == "portefeuille" ||
+                l == "parrainage" ||
+                l == "profil et sécurité" ||
+                l == "profil et securite" ||
                 l == "solde" ||
                 l == "tâches" ||
                 l.contains("associer un compte") ||
@@ -589,8 +731,10 @@ object AccessibilityNodeFinder {
 
     fun findAccountProtectionPause(
         nodes: List<ScreenNodeSnapshot>,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): AccountProtectionPauseInfo? {
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
         val anchor = nodes.firstOrNull { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             l.contains("une pause pour protéger") ||
@@ -601,8 +745,8 @@ object AccessibilityNodeFinder {
                 l.contains("limite quotidienne atteinte")
         } ?: return null
 
-        val minTop = (anchor.bounds.top - (screenHeight * 0.04f).toInt()).coerceAtLeast(0)
-        val maxBottom = anchor.bounds.bottom + (screenHeight * 0.25f).toInt()
+        val minTop = (anchor.bounds.top - (wb.height() * 0.05f).toInt()).coerceAtLeast(wb.top)
+        val maxBottom = anchor.bounds.bottom + (wb.height() * 0.30f).toInt()
 
         val cardCandidates = nodes
             .filter { snap ->
@@ -674,8 +818,10 @@ object AccessibilityNodeFinder {
 
     fun extractModalTargetUsername(
         nodes: List<ScreenNodeSnapshot>,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): String? {
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
         // Only inspect nodes inside the open modal (between "En cours" and "RÉCOMPENSE" / "COMPTE")
         val recompenseTop = nodes.firstOrNull { snap ->
             val l = snap.combinedLabel.uppercase()
@@ -689,11 +835,11 @@ object AccessibilityNodeFinder {
                 l.contains("En cours @", ignoreCase = true)
         }
 
-        val modalAnchorTop = enCoursNode?.let { (it.bounds.top - (screenHeight * 0.04f).toInt()).coerceAtLeast(0) }
-            ?: recompenseTop?.let { (it - (screenHeight * 0.16f).toInt()).coerceAtLeast(0) }
+        val modalAnchorTop = enCoursNode?.let { (it.bounds.top - (wb.height() * 0.05f).toInt()).coerceAtLeast(wb.top) }
+            ?: recompenseTop?.let { (it - (wb.height() * 0.20f).toInt()).coerceAtLeast(wb.top) }
             ?: return null
 
-        val modalMaxBottom = recompenseTop ?: (modalAnchorTop + (screenHeight * 0.18f).toInt())
+        val modalMaxBottom = recompenseTop ?: (modalAnchorTop + (wb.height() * 0.24f).toInt())
 
         // Prefer the @username closest above RÉCOMPENSE/COMPTE (or aligned with "En cours"), never background handles above modal
         val candidates = nodes
@@ -720,12 +866,14 @@ object AccessibilityNodeFinder {
     fun isExpectedProfileVisible(
         nodes: List<ScreenNodeSnapshot>,
         expectedUsername: String,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): Boolean {
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
         val needle = expectedUsername.trim().removePrefix("@").lowercase()
         if (needle.isEmpty()) return false
-        val maxProfileHeaderBottom = (screenHeight * 0.54f).toInt()
-        val topBarBottom = (screenHeight * 0.18f).toInt()
+        val maxProfileHeaderBottom = wb.top + (wb.height() * 0.58f).toInt()
+        val topBarBottom = wb.top + (wb.height() * 0.22f).toInt()
 
         return nodes.any { snap ->
             if (snap.bounds.top > maxProfileHeaderBottom) return@any false
@@ -742,9 +890,11 @@ object AccessibilityNodeFinder {
     fun isInstagramReelsOrPostScreen(
         nodes: List<ScreenNodeSnapshot>,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): Boolean {
-        val topBarBottom = (screenHeight * 0.18f).toInt()
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val topBarBottom = wb.top + (wb.height() * 0.22f).toInt()
         val hasReelsTitle = nodes.any { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             (l == "reels" || l == "vidéos" || l == "videos" || l == "publication" || l == "publications") &&
@@ -752,9 +902,9 @@ object AccessibilityNodeFinder {
         }
         if (hasReelsTitle) return true
 
-        val hasLikeOrUnlike = findInstagramLikeButton(nodes, screenWidth, screenHeight) != null ||
-            isAlreadyLikedOnInstagram(nodes, screenHeight)
-        val hasProfileMessage = findProfileMessageButton(nodes, screenHeight) != null
+        val hasLikeOrUnlike = findInstagramLikeButton(nodes, screenWidth, screenHeight, wb) != null ||
+            isAlreadyLikedOnInstagram(nodes, screenHeight, wb)
+        val hasProfileMessage = findProfileMessageButton(nodes, screenHeight, wb) != null
         return hasLikeOrUnlike && !hasProfileMessage
     }
 
@@ -762,12 +912,14 @@ object AccessibilityNodeFinder {
         root: AccessibilityNodeInfo?,
         screenWidth: Int,
         screenHeight: Int,
-        density: Float
+        density: Float,
+        windowBounds: Rect? = null
     ): Boolean {
         if (root == null) return false
-        val maxProgressTop = (screenHeight * 0.12f).toInt()
-        val maxScrubberTop = (screenHeight * 0.08f).toInt()
-        val minBarTop = (screenHeight * 0.02f).toInt()
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val maxProgressTop = wb.top + (wb.height() * 0.16f).toInt()
+        val maxScrubberTop = wb.top + (wb.height() * 0.12f).toInt()
+        val minBarTop = wb.top + (wb.height() * 0.02f).toInt()
         val maxThinBarHeight = (8 * density).toInt().coerceAtLeast(10)
         val maxProgressHeight = (28 * density).toInt().coerceAtLeast(36)
         val rect = Rect()
@@ -787,14 +939,14 @@ object AccessibilityNodeFinder {
                     val w = rect.width()
                     val h = rect.height()
 
-                    if (rect.top in 0..maxProgressTop && w > 4 && h > 0) {
+                    if (rect.top in wb.top..maxProgressTop && w > 4 && h > 0) {
                         val isProgressClass = cls.contains("progressbar") && h <= maxProgressHeight
                         val isLoadingViewId = (vid.contains("progress") || vid.contains("loading") ||
                             vid.contains("loader") || vid.contains("buffering")) && h <= maxProgressHeight
                         val isThinTopScrubber = rect.top in minBarTop..maxScrubberTop &&
                             h in 2..maxThinBarHeight &&
-                            rect.left <= (screenWidth * 0.08f).toInt() &&
-                            w in (screenWidth * 0.08f).toInt()..(screenWidth * 0.95f).toInt()
+                            rect.left <= wb.left + (wb.width() * 0.08f).toInt() &&
+                            w in (wb.width() * 0.08f).toInt()..(wb.width() * 0.95f).toInt()
                         if (isProgressClass || isLoadingViewId || isThinTopScrubber) {
                             return true
                         }
@@ -815,16 +967,18 @@ object AccessibilityNodeFinder {
     fun findInstagramLikeButton(
         nodes: List<ScreenNodeSnapshot>,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
-        val minCenterY = (screenHeight * 0.08f).toInt()
-        val maxBottom = (screenHeight * 0.92f).toInt()
-        val maxNodeHeight = (screenHeight * 0.25f).toInt()
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val minCenterY = wb.top + (wb.height() * 0.08f).toInt()
+        val maxBottom = wb.top + (wb.height() * 0.96f).toInt()
+        val maxNodeHeight = (wb.height() * 0.25f).toInt()
 
         return nodes
             .filter { snap ->
                 if (snap.bounds.centerY() < minCenterY || snap.bounds.bottom > maxBottom) return@filter false
-                if (snap.bounds.top < (screenHeight * 0.04f).toInt()) return@filter false
+                if (snap.bounds.top < wb.top + (wb.height() * 0.04f).toInt()) return@filter false
                 if (snap.bounds.width() < 18 || snap.bounds.height() !in 14..maxNodeHeight) return@filter false
 
                 val t = norm(snap.text).lowercase()
@@ -881,7 +1035,7 @@ object AccessibilityNodeFinder {
             .sortedWith(
                 compareBy<ScreenNodeSnapshot>(
                     { !it.isClickable },
-                    { it.bounds.centerX() < (screenWidth * 0.65f).toInt() },
+                    { it.bounds.centerX() < wb.left + (wb.width() * 0.65f).toInt() },
                     { it.bounds.top }
                 )
             )
@@ -892,25 +1046,37 @@ object AccessibilityNodeFinder {
         nodes: List<ScreenNodeSnapshot>,
         screenWidth: Int,
         screenHeight: Int,
-        density: Float
+        density: Float,
+        windowBounds: Rect? = null
     ): Pair<Pair<Int, Int>, ScreenNodeSnapshot?>? {
-        val railMinX = (screenWidth * 0.75f).toInt()
-        val railMinY = (screenHeight * 0.08f).toInt()
-        val unanchoredMinY = (screenHeight * 0.13f).toInt()
-        val railMaxY = (screenHeight * 0.82f).toInt()
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val railMinX = wb.left + (wb.width() * 0.75f).toInt()
+        val railMinY = wb.top + (wb.height() * 0.08f).toInt()
+        val unanchoredMinY = wb.top + (wb.height() * 0.13f).toInt()
+        val railMaxY = wb.top + (wb.height() * 0.86f).toInt()
 
         // 1. Locate the topmost right-rail numeric counter (e.g. "16.6 K", "193 K")
         val countRegex = Regex("^[0-9][0-9.,\\s]*[kKmM]?$")
-        val topCounter = nodes
+        val rightCounters = nodes
             .filter { snap ->
                 val l = norm(snap.combinedLabel)
                 snap.bounds.centerX() >= railMinX &&
-                    snap.bounds.top >= (screenHeight * 0.10f).toInt() &&
-                    snap.bounds.centerY() in (screenHeight * 0.11f).toInt()..(screenHeight * 0.80f).toInt() &&
+                    snap.bounds.top >= wb.top + (wb.height() * 0.10f).toInt() &&
+                    snap.bounds.centerY() in (wb.top + (wb.height() * 0.11f).toInt())..(wb.top + (wb.height() * 0.84f).toInt()) &&
                     l.isNotEmpty() &&
                     countRegex.matches(l)
             }
-            .minByOrNull { it.bounds.top }
+            .sortedBy { it.bounds.top }
+        val isExplicitReelsTitle = nodes.any { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            (l == "reels" || l == "vidéos" || l == "videos") &&
+                snap.bounds.top <= wb.top + (wb.height() * 0.22f).toInt()
+        }
+        // Only trust the right-edge heart heuristic when we clearly see a Reels vertical action rail (>=2 counters) or explicit Reels title.
+        if (rightCounters.size < 2 && !isExplicitReelsTitle) {
+            return null
+        }
+        val topCounter = rightCounters.firstOrNull()
 
         // 2. Check compact clickable icons on the right rail without known Comment/Share/Menu/Header labels
         val excludedLabels = listOf(
@@ -932,8 +1098,8 @@ object AccessibilityNodeFinder {
                 snap.bounds.centerX() >= railMinX &&
                 snap.bounds.top >= (if (topCounter != null) railMinY else unanchoredMinY) &&
                 snap.bounds.centerY() in minHeartCenterY..maxHeartCenterY &&
-                snap.bounds.width() in 18..(screenWidth * 0.24f).toInt() &&
-                snap.bounds.height() in 18..(screenHeight * 0.14f).toInt() &&
+                snap.bounds.width() in 18..(wb.width() * 0.24f).toInt() &&
+                snap.bounds.height() in 18..(wb.height() * 0.14f).toInt() &&
                 l.firstOrNull()?.isDigit() != true &&
                 excludedLabels.none { kw -> l.contains(kw) }
         }.sortedBy { it.bounds.top }
@@ -954,10 +1120,12 @@ object AccessibilityNodeFinder {
 
     fun isAlreadyLikedOnInstagram(
         nodes: List<ScreenNodeSnapshot>,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): Boolean {
-        val minCenterY = (screenHeight * 0.08f).toInt()
-        val maxBottom = (screenHeight * 0.92f).toInt()
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val minCenterY = wb.top + (wb.height() * 0.08f).toInt()
+        val maxBottom = wb.top + (wb.height() * 0.96f).toInt()
 
         return nodes.any { snap ->
             if (snap.bounds.centerY() < minCenterY || snap.bounds.bottom > maxBottom) return@any false
@@ -988,9 +1156,11 @@ object AccessibilityNodeFinder {
 
     private fun findSuggestionsBoundaryTop(
         nodes: List<ScreenNodeSnapshot>,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): Int {
-        val minY = (screenHeight * 0.30f).toInt()
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val minY = wb.top + (wb.height() * 0.30f).toInt()
         return nodes
             .filter { it.bounds.top >= minY }
             .firstOrNull { snap ->
@@ -1001,15 +1171,17 @@ object AccessibilityNodeFinder {
                     l.contains("discover people") ||
                     l.contains("membres similaires") ||
                     l == "suggestions"
-            }?.bounds?.top ?: (screenHeight * 0.68f).toInt()
+            }?.bounds?.top ?: (wb.top + (wb.height() * 0.72f).toInt())
     }
 
     private fun findProfileMessageButton(
         nodes: List<ScreenNodeSnapshot>,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
-        val minTop = (screenHeight * 0.20f).toInt()
-        val maxBottom = (screenHeight * 0.68f).toInt()
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val minTop = wb.top + (wb.height() * 0.16f).toInt()
+        val maxBottom = wb.top + (wb.height() * 0.72f).toInt()
         return nodes.firstOrNull { snap ->
             val t = snap.text.trim().lowercase()
             val d = snap.contentDesc.trim().lowercase()
@@ -1022,12 +1194,14 @@ object AccessibilityNodeFinder {
     fun findInstagramFollowButton(
         nodes: List<ScreenNodeSnapshot>,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
-        val minTop = (screenHeight * 0.20f).toInt()
-        val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight)
-        val maxBottom = minOf((screenHeight * 0.68f).toInt(), suggestionTop)
-        val messageBtn = findProfileMessageButton(nodes, screenHeight)
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val minTop = wb.top + (wb.height() * 0.12f).toInt()
+        val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight, wb)
+        val maxBottom = minOf(wb.top + (wb.height() * 0.78f).toInt(), suggestionTop)
+        val messageBtn = findProfileMessageButton(nodes, screenHeight, wb)
 
         return nodes
             .filter { snap ->
@@ -1041,12 +1215,12 @@ object AccessibilityNodeFinder {
                 if (snap.bounds.width() <= 20 || snap.bounds.height() <= 16) return@filter false
 
                 if (messageBtn != null) {
-                    val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (screenHeight * 0.08f)
+                    val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.10f)
                     val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
                     sameRow && leftOfMessage
                 } else {
                     // Main profile button without Message sits on left/center or spans wide; never a small right-side suggestion button
-                    snap.bounds.centerX() <= (screenWidth * 0.65f) || snap.bounds.width() >= (screenWidth * 0.35f)
+                    snap.bounds.centerX() <= wb.left + (wb.width() * 0.72f) || snap.bounds.width() >= (wb.width() * 0.30f)
                 }
             }
             .minByOrNull { it.bounds.top }
@@ -1055,12 +1229,14 @@ object AccessibilityNodeFinder {
     fun isAlreadyFollowingOnInstagram(
         nodes: List<ScreenNodeSnapshot>,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        windowBounds: Rect? = null
     ): Boolean {
-        val minTop = (screenHeight * 0.20f).toInt()
-        val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight)
-        val maxBottom = minOf((screenHeight * 0.68f).toInt(), suggestionTop)
-        val messageBtn = findProfileMessageButton(nodes, screenHeight)
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val minTop = wb.top + (wb.height() * 0.12f).toInt()
+        val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight, wb)
+        val maxBottom = minOf(wb.top + (wb.height() * 0.78f).toInt(), suggestionTop)
+        val messageBtn = findProfileMessageButton(nodes, screenHeight, wb)
 
         return nodes.any { snap ->
             val t = snap.text.trim().lowercase()
@@ -1073,11 +1249,11 @@ object AccessibilityNodeFinder {
             if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@any false
 
             if (messageBtn != null) {
-                val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (screenHeight * 0.08f)
+                val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.10f)
                 val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
                 sameRow && leftOfMessage
             } else {
-                snap.bounds.centerX() <= (screenWidth * 0.65f) || snap.bounds.width() >= (screenWidth * 0.35f)
+                snap.bounds.centerX() <= wb.left + (wb.width() * 0.72f) || snap.bounds.width() >= (wb.width() * 0.30f)
             }
         }
     }
@@ -1096,20 +1272,267 @@ object AccessibilityNodeFinder {
         }
     }
 
-    fun findAppChooserInstagram(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
+    fun findAppChooserBrowser(
+        nodes: List<ScreenNodeSnapshot>,
+        target: RobotTarget
+    ): ScreenNodeSnapshot? {
         val hasChooser = nodes.any {
             val l = it.combinedLabel.lowercase()
             l.contains("ouvrir avec") || l.contains("open with") || l.contains("toujours") || l.contains("une seule fois")
         }
         if (!hasChooser) return null
-        return nodes.firstOrNull {
-            it.combinedLabel.contains("Instagram Lite", ignoreCase = true)
-        } ?: nodes.firstOrNull {
-            it.combinedLabel.equals("Instagram", ignoreCase = true)
-        } ?: nodes.firstOrNull {
-            it.combinedLabel.equals("Une seule fois", ignoreCase = true) ||
-                it.combinedLabel.equals("Just once", ignoreCase = true)
+        val browserName = when (target) {
+            RobotTarget.CHROME -> "chrome"
+            RobotTarget.FIREFOX -> "firefox"
         }
+        // Strictly select ONLY the target browser item — never tap dialog titles, Instagram Lite, or blind "Just once".
+        return nodes.firstOrNull { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            l.contains(browserName) &&
+                !l.contains("instagram") &&
+                !l.contains("ouvrir avec") &&
+                !l.contains("open with") &&
+                l.length <= 36
+        }
+    }
+
+    fun getBrowserUrlBarText(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int,
+        windowBounds: Rect? = null
+    ): String {
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val maxTop = wb.top + (wb.height() * 0.24f).toInt()
+        val bottomToolbarMinTop = wb.top + (wb.height() * 0.80f).toInt()
+        return nodes
+            .firstOrNull { snap ->
+                val vid = snap.viewId.lowercase()
+                val l = norm(snap.combinedLabel).lowercase()
+                val isExplicitUrlId = vid.contains("url_bar") ||
+                    vid.contains("location_bar") ||
+                    vid.contains("url_field") ||
+                    vid.contains("omnibox") ||
+                    vid.contains("mozac_browser_toolbar_url")
+                val inTopZone = snap.bounds.top >= wb.top - 20 && snap.bounds.top <= maxTop
+                val inBottomToolbarZone = snap.bounds.top >= bottomToolbarMinTop && snap.bounds.bottom <= wb.bottom + 20
+                (isExplicitUrlId && (inTopZone || inBottomToolbarZone)) ||
+                    (inTopZone && (l.contains("pr.social") || l.contains("instagram.com")))
+            }
+            ?.let { norm(it.combinedLabel).lowercase() }
+            .orEmpty()
+    }
+
+    fun isBrowserOnInstagramWebPage(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int,
+        windowBounds: Rect? = null
+    ): Boolean {
+        val url = getBrowserUrlBarText(nodes, screenHeight, windowBounds)
+        if (url.contains("pr.social")) return false
+        if (url.contains("instagram.com")) return true
+        if (isOnPrSocialPage(nodes)) return false
+
+        val hasIgMarker = nodes.any { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            l == "instagram" ||
+                l.contains("publications") ||
+                l.contains("abonnés") ||
+                l.contains("abonnes") ||
+                l.contains("followers") ||
+                l.contains("ouvrir l'application") ||
+                l.contains("ouvrir dans l'app") ||
+                l.contains("continuer sur le web") ||
+                l.contains("utilisateur introuvable") ||
+                l.contains("cette page n'est pas disponible")
+        }
+        val hasAction = nodes.any { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            l == "suivre" || l == "suivi(e)" || l == "follow" || l == "following" ||
+                l == "j'aime" || l == "jaime" || l == "j'adore" || l == "like" ||
+                l == "je n'aime plus" || l == "unlike" || l == "message"
+        }
+        return hasIgMarker && hasAction
+    }
+
+    fun findInstagramWebDismissPopupButton(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int = 2400,
+        windowBounds: Rect? = null
+    ): ScreenNodeSnapshot? {
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val toolbarBottom = wb.top + (wb.height() * 0.14f).toInt()
+        return nodes.pickTightestMatch { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            val vid = snap.viewId.lowercase()
+            val isBrowserToolbarClose = snap.bounds.top < toolbarBottom ||
+                vid.contains("toolbar") ||
+                vid.contains("close_button")
+            if (isBrowserToolbarClose && (l == "fermer" || l == "close")) {
+                return@pickTightestMatch false
+            }
+            l.length <= 36 && (
+                l == "pas maintenant" ||
+                    l == "plus tard" ||
+                    l == "non merci" ||
+                    l == "not now" ||
+                    l == "continuer sur le web" ||
+                    l == "continuer dans le navigateur" ||
+                    l == "fermer" ||
+                    l == "close"
+                )
+        }
+    }
+
+    fun findBrowserTabSwitcherButton(
+        nodes: List<ScreenNodeSnapshot>,
+        screenWidth: Int,
+        screenHeight: Int,
+        windowBounds: Rect? = null
+    ): ScreenNodeSnapshot? {
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val minTop = wb.top - 20
+        val maxBottom = wb.top + (wb.height() * 0.25f).toInt()
+        val strictDigitMaxTop = wb.top + (wb.height() * 0.18f).toInt()
+        val bottomToolbarMinTop = wb.top + (wb.height() * 0.80f).toInt()
+        val minLeft = wb.left + (wb.width() * 0.60f).toInt()
+        return nodes
+            .mapNotNull { snap ->
+                if (snap.bounds.centerX() < minLeft) return@mapNotNull null
+                val inTopZone = snap.bounds.top >= minTop && snap.bounds.bottom <= maxBottom
+                val inBottomToolbarZone = snap.bounds.top >= bottomToolbarMinTop && snap.bounds.bottom <= wb.bottom + 20
+                val vid = snap.viewId.lowercase()
+                val d = norm(snap.contentDesc).lowercase()
+                val t = norm(snap.text).trim()
+                val isTabCounterId = vid.contains("tab_counter") ||
+                    vid.contains("counter_box") ||
+                    vid.contains("tabs_button") ||
+                    vid.contains("tab_switcher_button") ||
+                    vid.contains("toggle_tab_switcher") ||
+                    vid.contains("tab_button")
+                val isTabDesc = d.contains("onglet") ||
+                    d.contains("tabs") ||
+                    d.contains("tab ") ||
+                    d.contains("switch or close") ||
+                    d.contains("changer d'onglet")
+                val isSafeDigit = inTopZone &&
+                    snap.bounds.top <= strictDigitMaxTop &&
+                    !vid.contains("webview") &&
+                    !t.contains("$") && !t.contains("%") && !t.contains("€") &&
+                    t.matches(Regex("^\\d{1,2}$")) &&
+                    snap.bounds.width() <= (wb.width() * 0.18f).toInt()
+                when {
+                    (isTabCounterId || isTabDesc) && (inTopZone || inBottomToolbarZone) -> snap to 0
+                    isSafeDigit -> snap to 1
+                    else -> null
+                }
+            }
+            .sortedWith(
+                compareBy<Pair<ScreenNodeSnapshot, Int>>(
+                    { it.second },
+                    { !it.first.isClickable },
+                    { it.first.bounds.width() * it.first.bounds.height() }
+                )
+            )
+            .firstOrNull()?.first
+    }
+
+    fun findBrowserToolbarBackButton(
+        nodes: List<ScreenNodeSnapshot>,
+        screenWidth: Int,
+        screenHeight: Int,
+        windowBounds: Rect? = null
+    ): ScreenNodeSnapshot? {
+        val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
+        val maxBottom = wb.top + (wb.height() * 0.26f).toInt()
+        val bottomToolbarMinTop = wb.top + (wb.height() * 0.80f).toInt()
+        val maxRight = wb.left + (wb.width() * 0.28f).toInt()
+        return nodes.firstOrNull { snap ->
+            if (snap.bounds.centerX() > maxRight) return@firstOrNull false
+            val inTopZone = snap.bounds.top >= wb.top - 20 && snap.bounds.bottom <= maxBottom
+            val inBottomToolbarZone = snap.bounds.top >= bottomToolbarMinTop && snap.bounds.bottom <= wb.bottom + 20
+            if (!inTopZone && !inBottomToolbarZone) return@firstOrNull false
+            val vid = snap.viewId.lowercase()
+            val d = norm(snap.contentDesc).lowercase()
+            vid.contains("back_button") ||
+                vid.contains("navigate_back") ||
+                d == "retour" ||
+                d == "back" ||
+                d.contains("page précédente") ||
+                d.contains("page precedente") ||
+                d.contains("go back")
+        }
+    }
+
+    fun parseBrowserTabCount(tabBtn: ScreenNodeSnapshot?): Int? {
+        if (tabBtn == null) return null
+        val match = Regex("(\\d{1,3})").find(tabBtn.combinedLabel) ?: return null
+        return match.groupValues[1].toIntOrNull()
+    }
+
+    fun isBrowserTabTrayOpen(nodes: List<ScreenNodeSnapshot>): Boolean {
+        return nodes.any { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            val vid = snap.viewId.lowercase()
+            vid.contains("tab_tray") ||
+                vid.contains("tab_switcher_list") ||
+                vid.contains("tab_list_view") ||
+                l.contains("fermer tous les onglets") ||
+                l.contains("onglets ouverts") ||
+                l.contains("open tabs") ||
+                l.contains("close all tabs") ||
+                l.contains("nouvel onglet privé") ||
+                l.contains("nouvel onglet prive") ||
+                l.contains("navigation privée") ||
+                l.contains("fermer l'onglet") ||
+                l.contains("close tab")
+        }
+    }
+
+    fun findBrowserPrSocialTabInTray(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
+        return nodes.pickTightestMatch { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            !l.contains("fermer") &&
+                !l.contains("close") &&
+                !l.contains("supprimer") &&
+                !l.contains("nouvel onglet") &&
+                !l.contains("new tab") &&
+                !l.contains("paramètres") &&
+                !l.contains("settings") &&
+                (l.contains("pr.social") || l.contains("tâches") || l.contains("taches"))
+        }
+    }
+
+    fun findBrowserCloseInstagramTabInTray(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int,
+        windowBounds: Rect? = null
+    ): ScreenNodeSnapshot? {
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val igCards = nodes.filter { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            l.contains("instagram") && !l.contains("pr.social") &&
+                snap.bounds.height() in 20..(wb.height() * 0.55f).toInt()
+        }
+        for (card in igCards) {
+            val closeBtn = nodes.firstOrNull { snap ->
+                val l = norm(snap.combinedLabel).lowercase()
+                // Never tap "Fermer tous les onglets" / "Close all tabs"!
+                if (l.contains("tous") || l.contains("all") || l.contains("tout fermer")) {
+                    return@firstOrNull false
+                }
+                val isClose = l.contains("fermer l'onglet") ||
+                    l.contains("close tab") ||
+                    l.startsWith("fermer ") ||
+                    l.startsWith("close ") ||
+                    l == "fermer" ||
+                    l == "close"
+                val sameRowOrCard = kotlin.math.abs(snap.bounds.centerY() - card.bounds.centerY()) <= (wb.height() * 0.22f) &&
+                    snap.bounds.centerX() >= card.bounds.left - 40
+                isClose && sameRowOrCard
+            }
+            if (closeBtn != null) return closeBtn
+        }
+        return null
     }
 
     fun findChromeInRecents(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {

@@ -1,5 +1,20 @@
 package com.example.data
 
+enum class BrowserProfileMode(val label: String, val description: String) {
+    CHROME_AND_IG_LITE(
+        label = "Chrome + Instagram Lite",
+        description = "Mandeha amin'ny Chrome sy ny app Instagram Lite (fomba taloha)."
+    ),
+    FIREFOX_WEB_ONLY(
+        label = "Firefox (PR.social + IG Web)",
+        description = "Mandeha ao anatin'ny Firefox ihany — Instagram misokatra amin'ny onglet web ao anaty Firefox."
+    ),
+    AUTO_ALTERNATE(
+        label = "Auto (Chrome ↔ Firefox)",
+        description = "Rehefa pause ny iray (« Une pause pour protéger vos comptes ») dia mifindra ho azy amin'ny ilany."
+    )
+}
+
 enum class ReturnToChromeMode(val label: String, val description: String) {
     DIRECT_LAUNCH(
         label = "Retour direct Chrome",
@@ -23,6 +38,7 @@ enum class BrokenLinkAction(val label: String, val description: String) {
 }
 
 data class RobotConfig(
+    val browserProfileMode: BrowserProfileMode = BrowserProfileMode.CHROME_AND_IG_LITE,
     val minHumanDelayMs: Long = 500L,
     val maxHumanDelayMs: Long = 1050L,
     val followSettleDelayMs: Long = 1800L,

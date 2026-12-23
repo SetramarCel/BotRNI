@@ -133,16 +133,20 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                     BottomTab.CONSOLE -> ConsoleTab(
                         state = state,
                         onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
-                        onOpenChromePrSocial = { viewModel.openPrSocialInChrome(context) },
+                        onOpenBrowserPrSocial = { target -> viewModel.openPrSocialInBrowser(context, target) },
                         onOpenVoiceCommand = { viewModel.openVoiceCommandDialog(context) },
-                        onStart = { viewModel.startOrResume() },
-                        onPause = { viewModel.pause() },
-                        onStop = { viewModel.stop() },
+                        onStartLane = { target -> viewModel.startOrResume(target) },
+                        onPauseLane = { target -> viewModel.pause(target) },
+                        onStopLane = { target -> viewModel.stop(target) },
+                        onStartAll = { viewModel.startAll() },
+                        onPauseAll = { viewModel.pauseAll() },
+                        onStopAll = { viewModel.stopAll() },
                         onClearLogs = { viewModel.clearLogs() },
                         onOpenGuideTab = { selectedTabIndex = 2 }
                     )
                     BottomTab.TIMING -> TimingSettingsTab(
                         config = state.config,
+                        onBrowserProfileModeChange = viewModel::updateBrowserProfileMode,
                         onMinDelayChange = viewModel::updateMinDelay,
                         onMaxDelayChange = viewModel::updateMaxDelay,
                         onFollowSettleDelayChange = viewModel::updateFollowSettleDelay,

@@ -28,12 +28,16 @@ class RobotPreferencesRepository(private val context: Context) {
         val TOTAL_COMPLETED_TASKS = intPreferencesKey("total_completed_tasks")
         val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
         val USER_DISPLAY_NAME = stringPreferencesKey("user_display_name")
+        val BROWSER_PROFILE_MODE = stringPreferencesKey("browser_profile_mode")
     }
 
     val configFlow: Flow<RobotConfig> = context.dataStore.data.map { prefs ->
         val minDelay = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 500L
         val maxDelay = (prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 1050L).coerceAtLeast(minDelay + 200L)
         RobotConfig(
+            browserProfileMode = prefs[Keys.BROWSER_PROFILE_MODE]?.let { name ->
+                runCatching { BrowserProfileMode.valueOf(name) }.getOrNull()
+            } ?: BrowserProfileMode.CHROME_AND_IG_LITE,
             minHumanDelayMs = minDelay,
             maxHumanDelayMs = maxDelay,
             followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 1800L,
@@ -58,6 +62,9 @@ class RobotPreferencesRepository(private val context: Context) {
     suspend fun updateConfig(transform: (RobotConfig) -> RobotConfig) {
         context.dataStore.edit { prefs ->
             val current = RobotConfig(
+                browserProfileMode = prefs[Keys.BROWSER_PROFILE_MODE]?.let {
+                    runCatching { BrowserProfileMode.valueOf(it) }.getOrNull()
+                } ?: BrowserProfileMode.CHROME_AND_IG_LITE,
                 minHumanDelayMs = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 500L,
                 maxHumanDelayMs = prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 1050L,
                 followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 1800L,
@@ -74,6 +81,7 @@ class RobotPreferencesRepository(private val context: Context) {
                 userDisplayName = prefs[Keys.USER_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "R'Nirina Marcel"
             )
             val updated = transform(current)
+            prefs[Keys.BROWSER_PROFILE_MODE] = updated.browserProfileMode.name
             prefs[Keys.MIN_HUMAN_DELAY_MS] = updated.minHumanDelayMs
             prefs[Keys.MAX_HUMAN_DELAY_MS] = updated.maxHumanDelayMs.coerceAtLeast(updated.minHumanDelayMs + 200L)
             prefs[Keys.FOLLOW_SETTLE_DELAY_MS] = updated.followSettleDelayMs
