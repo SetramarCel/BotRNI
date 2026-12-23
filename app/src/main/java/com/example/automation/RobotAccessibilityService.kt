@@ -79,6 +79,8 @@ class RobotAccessibilityService : AccessibilityService() {
         var consecutiveFailedTaps: Int = 0
         var lastPauseDisplaySec: Long = -1L
         var currentWindowBounds: Rect? = null
+        var igProfileConfirmed: Boolean = false
+        var igScrollAttempts: Int = 0
 
         fun resetProgress() {
             hasVisitedInstagramForCurrentTask = false
@@ -101,6 +103,8 @@ class RobotAccessibilityService : AccessibilityService() {
             consecutiveFailedTaps = 0
             lastPauseDisplaySec = -1L
             currentWindowBounds = null
+            igProfileConfirmed = false
+            igScrollAttempts = 0
         }
     }
 
@@ -600,6 +604,8 @@ class RobotAccessibilityService : AccessibilityService() {
         } else {
             // Remember current tab count while on pr.social inside THIS browser
             lane.instagramEnteredAtMs = 0L
+            lane.igProfileConfirmed = false
+            lane.igScrollAttempts = 0
             val tabBtn = AccessibilityNodeFinder.findBrowserTabSwitcherButton(nodes, realW, realH, winBounds)
             val parsedCount = AccessibilityNodeFinder.parseBrowserTabCount(tabBtn)
             if (parsedCount != null && parsedCount > 0) {
@@ -1044,6 +1050,9 @@ class RobotAccessibilityService : AccessibilityService() {
         val targetMatches = targetUsername?.let {
             AccessibilityNodeFinder.isExpectedProfileVisible(nodes, it, screenHeight, winBounds)
         } ?: false
+        if (targetMatches) {
+            lane.igProfileConfirmed = true
+        }
 
         if (timeInIgMs >= 1400L && AccessibilityNodeFinder.isInstagramProfileUnavailable(nodes)) {
             RobotStateStore.addLog("$tag IG Web: profil introuvable", isError = true)
@@ -1051,11 +1060,11 @@ class RobotAccessibilityService : AccessibilityService() {
             return true
         }
 
-        if (targetUsername != null && !targetMatches) {
+        if (targetUsername != null && !targetMatches && !lane.igProfileConfirmed) {
             return false
         }
 
-        val profileSettled = targetMatches || timeInIgMs >= 750L
+        val profileSettled = targetMatches || lane.igProfileConfirmed || timeInIgMs >= 750L
         val followBtn = AccessibilityNodeFinder.findInstagramFollowButton(nodes, screenWidth, screenHeight, winBounds)
         if (followBtn != null) {
             if (!profileSettled) return false
@@ -1066,7 +1075,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 step = WorkflowStep.WAIT_AND_SUIVRE,
                 detail = targetUsername?.let { "IG Web @$it — Suivre" } ?: "IG Web — Suivre"
             )
-            RobotStateStore.addLog("$tag IG Web: clic Suivre" + (targetUsername?.let { " (@$it)" } ?: ""))
+            RobotStateStore.addLog("$tag IG Web: clic ${followBtn.combinedLabel.ifBlank { "Suivre" }}" + (targetUsername?.let { " (@$it)" } ?: ""))
 
             tapSnapshot(lane, followBtn)
             waitWithPauseSupport(lane, currentConfig.followSettleDelayMs.coerceIn(700L, 1800L))
@@ -1084,19 +1093,49 @@ class RobotAccessibilityService : AccessibilityService() {
 
             lane.hasVisitedInstagramForCurrentTask = true
             lane.instagramEnteredAtMs = 0L
+            lane.igProfileConfirmed = false
+            lane.igScrollAttempts = 0
             returnToPrSocialTab(lane, screenWidth, screenHeight)
             return true
         }
 
         if (AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(nodes, screenWidth, screenHeight, winBounds)) {
-            val safeToTrust = (targetUsername != null && targetMatches) ||
+            val safeToTrust = (targetUsername != null && (targetMatches || lane.igProfileConfirmed)) ||
                 (targetUsername == null && timeInIgMs >= 2200L)
             if (!safeToTrust) return false
 
             RobotStateStore.addLog("$tag IG Web: déjà suivi — retour")
             lane.hasVisitedInstagramForCurrentTask = true
             lane.instagramEnteredAtMs = 0L
+            lane.igProfileConfirmed = false
+            lane.igScrollAttempts = 0
             returnToPrSocialTab(lane, screenWidth, screenHeight)
+            return true
+        }
+
+        // In split-screen, the bio often pushes Suivre / S'abonner below the visible half-screen.
+        // Safely scroll down to reveal it (never scrolling past a visible "Suggestions" header).
+        val profileVisible = lane.igProfileConfirmed || AccessibilityNodeFinder.isInstagramProfileHeaderVisible(nodes)
+        val suggestionsVisible = AccessibilityNodeFinder.hasSuggestionsSectionVisible(nodes, screenHeight, winBounds)
+        if (profileVisible && !suggestionsVisible && timeInIgMs >= 950L && lane.igScrollAttempts < 4) {
+            lane.igScrollAttempts++
+            RobotStateStore.updateLaneState(
+                target = lane.target,
+                status = RobotRunStatus.RUNNING,
+                step = WorkflowStep.WAIT_AND_SUIVRE,
+                detail = "Scroll mitady S'abonner (${lane.igScrollAttempts})…"
+            )
+            RobotStateStore.addLog("$tag IG Web: midina mitady Suivre / S'abonner (#${lane.igScrollAttempts})")
+            performVerticalSwipe(
+                screenWidth = screenWidth,
+                screenHeight = screenHeight,
+                startYFraction = 0.72f,
+                endYFraction = 0.36f,
+                durationMs = 240L,
+                winBounds = winBounds,
+                xFraction = 0.50f
+            )
+            lane.nextEligibleStepAtMs = System.currentTimeMillis() + 420L
             return true
         }
 

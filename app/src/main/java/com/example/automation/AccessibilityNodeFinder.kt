@@ -1154,24 +1154,58 @@ object AccessibilityNodeFinder {
         }
     }
 
+    fun isInstagramProfileHeaderVisible(nodes: List<ScreenNodeSnapshot>): Boolean {
+        return nodes.any { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            l.contains("publications") ||
+                l.contains("publicati") ||
+                l.contains("abonnés") ||
+                l.contains("abonnes") ||
+                l.contains("abonnements") ||
+                l.contains("abonn") ||
+                l.contains("followers") ||
+                l.contains("following") ||
+                l.contains("posts")
+        }
+    }
+
+    fun hasSuggestionsSectionVisible(
+        nodes: List<ScreenNodeSnapshot>,
+        screenHeight: Int,
+        windowBounds: Rect? = null
+    ): Boolean {
+        val wb = resolveBounds(windowBounds, 1080, screenHeight)
+        val minY = wb.top + (wb.height() * 0.25f).toInt()
+        return nodes.any { snap ->
+            if (snap.bounds.top < minY) return@any false
+            val l = norm(snap.combinedLabel).lowercase()
+            l.contains("suggestions pour vous") ||
+                l.contains("suggested for you") ||
+                l.contains("découvrir des personnes") ||
+                l.contains("discover people") ||
+                l.contains("membres similaires") ||
+                l == "suggestions"
+        }
+    }
+
     private fun findSuggestionsBoundaryTop(
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int,
         windowBounds: Rect? = null
     ): Int {
         val wb = resolveBounds(windowBounds, 1080, screenHeight)
-        val minY = wb.top + (wb.height() * 0.30f).toInt()
+        val minY = wb.top + (wb.height() * 0.25f).toInt()
         return nodes
             .filter { it.bounds.top >= minY }
             .firstOrNull { snap ->
-                val l = snap.combinedLabel.lowercase()
+                val l = norm(snap.combinedLabel).lowercase()
                 l.contains("suggestions pour vous") ||
                     l.contains("suggested for you") ||
                     l.contains("découvrir des personnes") ||
                     l.contains("discover people") ||
                     l.contains("membres similaires") ||
                     l == "suggestions"
-            }?.bounds?.top ?: (wb.top + (wb.height() * 0.72f).toInt())
+            }?.bounds?.top ?: (wb.top + (wb.height() * 0.89f).toInt())
     }
 
     private fun findProfileMessageButton(
@@ -1180,11 +1214,11 @@ object AccessibilityNodeFinder {
         windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
         val wb = resolveBounds(windowBounds, 1080, screenHeight)
-        val minTop = wb.top + (wb.height() * 0.16f).toInt()
-        val maxBottom = wb.top + (wb.height() * 0.72f).toInt()
+        val minTop = wb.top + (wb.height() * 0.10f).toInt()
+        val maxBottom = wb.top + (wb.height() * 0.89f).toInt()
         return nodes.firstOrNull { snap ->
-            val t = snap.text.trim().lowercase()
-            val d = snap.contentDesc.trim().lowercase()
+            val t = norm(snap.text).lowercase()
+            val d = norm(snap.contentDesc).lowercase()
             val isMsg = t == "message" || d == "message" ||
                 t == "contacter" || d == "contacter"
             isMsg && snap.bounds.top >= minTop && snap.bounds.bottom <= maxBottom
@@ -1198,24 +1232,29 @@ object AccessibilityNodeFinder {
         windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
         val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
-        val minTop = wb.top + (wb.height() * 0.12f).toInt()
+        val minTop = wb.top + (wb.height() * 0.10f).toInt()
         val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight, wb)
-        val maxBottom = minOf(wb.top + (wb.height() * 0.78f).toInt(), suggestionTop)
+        val maxBottom = minOf(wb.top + (wb.height() * 0.89f).toInt(), suggestionTop)
         val messageBtn = findProfileMessageButton(nodes, screenHeight, wb)
 
         return nodes
             .filter { snap ->
-                val t = snap.text.trim().lowercase()
-                val d = snap.contentDesc.trim().lowercase()
-                val exactText = t == "suivre" || t == "suivre en retour" || t == "follow" || t == "follow back"
-                val exactDesc = d == "suivre" || d == "suivre en retour" || d == "follow" || d == "follow back" ||
-                    (d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par "))
+                val t = norm(snap.text).lowercase()
+                val d = norm(snap.contentDesc).lowercase()
+                val exactText = t == "suivre" || t == "suivre en retour" ||
+                    t == "s'abonner" || t == "sabonner" || t == "s'abonner en retour" ||
+                    t == "follow" || t == "follow back"
+                val exactDesc = d == "suivre" || d == "suivre en retour" ||
+                    d == "s'abonner" || d == "sabonner" || d == "s'abonner en retour" ||
+                    d == "follow" || d == "follow back" ||
+                    (d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par ")) ||
+                    (d.startsWith("s'abonner ") && !d.contains("abonnés") && !d.contains("abonnes"))
                 if (!(exactText || exactDesc)) return@filter false
                 if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@filter false
                 if (snap.bounds.width() <= 20 || snap.bounds.height() <= 16) return@filter false
 
                 if (messageBtn != null) {
-                    val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.10f)
+                    val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.12f)
                     val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
                     sameRow && leftOfMessage
                 } else {
@@ -1233,23 +1272,25 @@ object AccessibilityNodeFinder {
         windowBounds: Rect? = null
     ): Boolean {
         val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
-        val minTop = wb.top + (wb.height() * 0.12f).toInt()
+        val minTop = wb.top + (wb.height() * 0.10f).toInt()
         val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight, wb)
-        val maxBottom = minOf(wb.top + (wb.height() * 0.78f).toInt(), suggestionTop)
+        val maxBottom = minOf(wb.top + (wb.height() * 0.89f).toInt(), suggestionTop)
         val messageBtn = findProfileMessageButton(nodes, screenHeight, wb)
 
         return nodes.any { snap ->
-            val t = snap.text.trim().lowercase()
-            val d = snap.contentDesc.trim().lowercase()
-            val matched = t == "suivi(e)" || t == "abonné(e)" || t == "abonne(e)" ||
-                t == "demandé(e)" || t == "following" || t == "requested" ||
-                d == "suivi(e)" || d == "abonné(e)" || d == "abonne(e)" ||
-                d == "demandé(e)" || d == "following" || d == "requested"
+            val t = norm(snap.text).lowercase()
+            val d = norm(snap.contentDesc).lowercase()
+            val matched = t == "suivi(e)" || t == "suivi" || t == "abonné(e)" || t == "abonne(e)" ||
+                t == "abonné" || t == "abonne" || t == "demandé(e)" || t == "demandé" ||
+                t == "following" || t == "requested" ||
+                d == "suivi(e)" || d == "suivi" || d == "abonné(e)" || d == "abonne(e)" ||
+                d == "abonné" || d == "abonne" || d == "demandé(e)" || d == "demandé" ||
+                d == "following" || d == "requested"
             if (!matched) return@any false
             if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@any false
 
             if (messageBtn != null) {
-                val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.10f)
+                val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.12f)
                 val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
                 sameRow && leftOfMessage
             } else {

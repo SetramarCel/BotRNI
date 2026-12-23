@@ -241,8 +241,9 @@ class FloatingOverlayManager(
             setTextColor(Color.parseColor(textHex))
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
+            isSingleLine = true
             gravity = Gravity.CENTER
-            setPadding(dp(9), dp(3), dp(9), dp(3))
+            setPadding(dp(8), dp(2), dp(8), dp(2))
             minHeight = dp(34)
             minWidth = dp(34)
             background = GradientDrawable().apply {
