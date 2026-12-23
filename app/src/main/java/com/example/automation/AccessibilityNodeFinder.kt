@@ -816,13 +816,40 @@ object AccessibilityNodeFinder {
 
     private val usernameRegex = Regex("@([A-Za-z0-9._]{2,35})")
 
+    private val igUrlUsernameRegex = Regex(
+        "(?:https?://)?(?:www\\.|m\\.)?instagram\\.com/([A-Za-z0-9._]{2,35})(?:[/?#]|$)",
+        RegexOption.IGNORE_CASE
+    )
+    private val igReservedPaths = setOf(
+        "p", "reel", "reels", "stories", "tv", "explore", "accounts",
+        "direct", "s", "share", "about", "legal", "developer", "privacy", "help"
+    )
+
+    fun extractUsernameFromInstagramUrl(rawLabel: String): String? {
+        val match = igUrlUsernameRegex.find(rawLabel) ?: return null
+        val candidate = match.groupValues[1].trimEnd('.', '_').lowercase()
+        val raw = match.groupValues[1].trimEnd('.').lowercase()
+        if (raw.length < 2 || raw in igReservedPaths || candidate.isEmpty()) return null
+        return raw
+    }
+
     fun extractModalTargetUsername(
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int,
         windowBounds: Rect? = null
     ): String? {
         val wb = resolveBounds(windowBounds, 1080, screenHeight)
-        // Only inspect nodes inside the open modal (between "En cours" and "RÉCOMPENSE" / "COMPTE")
+        // First try exact username from any instagram.com/<username> link in the modal (never ellipsized!)
+        val minTop = wb.top + (wb.height() * 0.14f).toInt()
+        nodes.forEach { snap ->
+            if (snap.bounds.top < minTop) return@forEach
+            val l = snap.combinedLabel.lowercase()
+            if (l.contains("instagram.com/")) {
+                extractUsernameFromInstagramUrl(snap.combinedLabel)?.let { return it }
+            }
+        }
+
+        // Fallback: inspect nodes inside the open modal (between "En cours" and "RÉCOMPENSE" / "COMPTE")
         val recompenseTop = nodes.firstOrNull { snap ->
             val l = snap.combinedLabel.uppercase()
             l == "COMPTE" || l.startsWith("COMPTE ") || l.contains("RÉCOMPENSE") || l.contains("RECOMPENSE")
@@ -872,16 +899,19 @@ object AccessibilityNodeFinder {
         val wb = resolveBounds(windowBounds, 1080, screenHeight)
         val needle = expectedUsername.trim().removePrefix("@").lowercase()
         if (needle.isEmpty()) return false
-        val maxProfileHeaderBottom = wb.top + (wb.height() * 0.58f).toInt()
-        val topBarBottom = wb.top + (wb.height() * 0.22f).toInt()
+        val urlText = getBrowserUrlBarText(nodes, screenHeight, wb)
+        if (urlText.contains("instagram.com/$needle") || urlText.contains(needle)) return true
+
+        val maxProfileHeaderBottom = wb.top + (wb.height() * 0.72f).toInt()
+        val topBarBottom = wb.top + (wb.height() * 0.28f).toInt()
 
         return nodes.any { snap ->
             if (snap.bounds.top > maxProfileHeaderBottom) return@any false
-            val l = snap.combinedLabel.trim().lowercase()
+            val l = norm(snap.combinedLabel).lowercase()
             val exactOrMention = l == needle || l == "@$needle" || l.contains(needle)
-            val ellipsizedTopHeader = needle.length >= 12 &&
+            val ellipsizedTopHeader = needle.length >= 10 &&
                 snap.bounds.top <= topBarBottom &&
-                l.startsWith(needle.take(10)) &&
+                l.startsWith(needle.take(8)) &&
                 (l.endsWith("...") || l.endsWith("…"))
             exactOrMention || ellipsizedTopHeader
         }
@@ -975,71 +1005,102 @@ object AccessibilityNodeFinder {
         val maxBottom = wb.top + (wb.height() * 0.96f).toInt()
         val maxNodeHeight = (wb.height() * 0.25f).toInt()
 
-        return nodes
-            .filter { snap ->
-                if (snap.bounds.centerY() < minCenterY || snap.bounds.bottom > maxBottom) return@filter false
-                if (snap.bounds.top < wb.top + (wb.height() * 0.04f).toInt()) return@filter false
-                if (snap.bounds.width() < 18 || snap.bounds.height() !in 14..maxNodeHeight) return@filter false
+        fun isExcludedUnlikeOrOther(l: String): Boolean {
+            return l.contains("je n'aime plus") || l.contains("je naime plus") ||
+                l.contains("je n'adore plus") || l.contains("je nadore plus") ||
+                l.contains("unlike") || l.contains("ne plus aimer") || l.contains("ne plus adorer") ||
+                l.contains("retirer la mention j'aime") || l.contains("retirer j'aime") ||
+                l.contains("supprimer la mention j'aime") || l.contains("supprimer j'aime") ||
+                l.contains("retirer la mention j'adore") || l.contains("retirer j'adore") ||
+                l.contains("supprimer la mention j'adore") || l.contains("supprimer j'adore") ||
+                l.contains("retirer la mention jadore") || l.contains("retirer jadore") ||
+                l.contains("supprimer la mention jadore") || l.contains("supprimer jadore") ||
+                l.contains("comment") || l.contains("partag") || l.contains("share") ||
+                l.contains("republi") || l.contains("repost") || l.contains("whatsapp") ||
+                l.contains("suivre") || l.contains("follow") ||
+                l.contains("notification") || l.contains("profil") || l.contains("profile") ||
+                l.contains("sur instagram") || l.contains("confirmez") || l.contains("vérifier") ||
+                l.contains("verifier")
+        }
 
-                val t = norm(snap.text).lowercase()
-                val d = norm(snap.contentDesc).lowercase()
-                val l = norm(snap.combinedLabel).lowercase()
-                val vid = snap.viewId.lowercase()
+        fun likeRank(snap: ScreenNodeSnapshot): Int? {
+            if (snap.bounds.centerY() < minCenterY || snap.bounds.bottom > maxBottom) return null
+            if (snap.bounds.top < wb.top + (wb.height() * 0.04f).toInt()) return null
+            if (snap.bounds.width() < 18 || snap.bounds.height() !in 14..maxNodeHeight) return null
+            if (snap.isSelected) return null
 
-                if (l.contains("je n'aime plus") || l.contains("unlike") || l.contains("ne plus aimer") ||
-                    l.contains("retirer la mention j'aime") || l.contains("retirer j'aime") ||
-                    l.contains("supprimer la mention j'aime") ||
-                    l.contains("comment") || l.contains("partag") || l.contains("share") ||
-                    l.contains("republi") || l.contains("repost") || l.contains("whatsapp") ||
-                    l.contains("suivre") || l.contains("follow") ||
-                    l.contains("notification") || l.contains("profil") || l.contains("profile") ||
-                    l.contains("sur instagram") || l.contains("confirmez") || l.contains("vérifier")
-                ) {
-                    return@filter false
-                }
+            val t = norm(snap.text).lowercase()
+            val d = norm(snap.contentDesc).lowercase()
+            val l = norm(snap.combinedLabel).lowercase()
+            val vid = snap.viewId.lowercase()
 
-                val isPureCounter = l.isNotEmpty() && l.first().isDigit() &&
-                    !l.contains("j'aime") && !l.contains("jaime") && !l.contains("j'adore") &&
-                    !l.contains("aime") && !l.contains("like")
-                if (isPureCounter) return@filter false
+            if (isExcludedUnlikeOrOther(l)) return null
+            if (t == "adoré" || d == "adoré" || t == "adorée" || d == "adorée" ||
+                t == "aimé" || d == "aimé" || t == "aimée" || d == "aimée" ||
+                t == "liked" || d == "liked"
+            ) {
+                return null
+            }
 
-                val isExactLike = t == "j'aime" || d == "j'aime" ||
-                    t == "jaime" || d == "jaime" ||
-                    t == "j'adore" || d == "j'adore" ||
-                    t == "aimer" || d == "aimer" ||
-                    t == "aime" || d == "aime" ||
-                    t == "like" || d == "like" ||
-                    t == "heart" || d == "heart" ||
-                    t == "coeur" || d == "coeur" ||
-                    t == "cœur" || d == "cœur"
+            val isPureCounter = l.isNotEmpty() && l.first().isDigit() &&
+                !l.contains("j'adore") && !l.contains("jadore") && !l.contains("adore") &&
+                !l.contains("j'aime") && !l.contains("jaime") && !l.contains("aime") &&
+                !l.contains("like")
+            if (isPureCounter) return null
 
-                val hasLikePhrase = { s: String ->
-                    (s.contains("j'aime") || s.contains("jaime") || s.contains("j'adore") ||
+            val isExactJadore = t == "j'adore" || d == "j'adore" ||
+                t == "jadore" || d == "jadore" ||
+                t == "adorer" || d == "adorer" ||
+                t == "adore" || d == "adore"
+            if (isExactJadore) return 0
+
+            val isExactOtherLike = t == "j'aime" || d == "j'aime" ||
+                t == "jaime" || d == "jaime" ||
+                t == "aimer" || d == "aimer" ||
+                t == "aime" || d == "aime" ||
+                t == "like" || d == "like" ||
+                t == "heart" || d == "heart" ||
+                t == "coeur" || d == "coeur" ||
+                t == "cœur" || d == "cœur"
+            if (isExactOtherLike) return 1
+
+            val isLikeViewId = (vid.contains("like_button") || vid.contains("clips_like") ||
+                vid.contains("ufi_like") || vid.contains("heart")) &&
+                !vid.contains("count") &&
+                !vid.contains("likers")
+            if (isLikeViewId) return 2
+
+            val hasLikePhrase = { s: String ->
+                s.length <= 42 &&
+                    (s.contains("j'adore") || s.contains("jadore") ||
+                        s.contains("mention j'adore") || s.contains("bouton j'adore") ||
+                        s.contains("adorer ") ||
+                        s.contains("j'aime") || s.contains("jaime") ||
                         s.contains("mention j'aime") || s.contains("aimer ") ||
                         s.contains("bouton j'aime") || s.contains("like ") ||
                         s.contains("heart")) &&
-                        !s.contains("par ") &&
-                        !s.contains("personne") &&
-                        !s.contains("aimez-la")
-                }
-                val isPhraseLike = hasLikePhrase(d) || hasLikePhrase(t)
-
-                val isLikeViewId = (vid.contains("like_button") || vid.contains("clips_like") ||
-                    vid.contains("ufi_like") || vid.contains("heart")) &&
-                    !vid.contains("count") &&
-                    !vid.contains("likers") &&
-                    !snap.isSelected
-
-                (isExactLike || isPhraseLike || isLikeViewId) && !snap.isSelected
+                    !s.contains("par ") &&
+                    !s.contains("personne") &&
+                    !s.contains("aimez-la") &&
+                    !s.contains("aimez la")
             }
+            if (hasLikePhrase(d) || hasLikePhrase(t)) return 3
+
+            return null
+        }
+
+        return nodes
+            .mapNotNull { snap -> likeRank(snap)?.let { rank -> snap to rank } }
             .sortedWith(
-                compareBy<ScreenNodeSnapshot>(
-                    { !it.isClickable },
-                    { it.bounds.centerX() < wb.left + (wb.width() * 0.65f).toInt() },
-                    { it.bounds.top }
+                compareBy<Pair<ScreenNodeSnapshot, Int>>(
+                    { it.second },
+                    { !it.first.isClickable },
+                    { it.first.bounds.centerX() < wb.left + (wb.width() * 0.65f).toInt() },
+                    { it.first.bounds.top }
                 )
             )
             .firstOrNull()
+            ?.first
     }
 
     fun findReelsHeartFallbackPoint(
@@ -1133,21 +1194,40 @@ object AccessibilityNodeFinder {
             val d = norm(snap.contentDesc).lowercase()
             val vid = snap.viewId.lowercase()
 
-            val byLabel = t == "je n'aime plus" || d == "je n'aime plus" ||
+            val byLabel = t == "je n'adore plus" || d == "je n'adore plus" ||
+                t.startsWith("je n'adore plus") || d.startsWith("je n'adore plus") ||
+                t == "je nadore plus" || d == "je nadore plus" ||
+                t.contains("ne plus adorer") || d.contains("ne plus adorer") ||
+                t.contains("retirer la mention j'adore") || d.contains("retirer la mention j'adore") ||
+                t.contains("retirer j'adore") || d.contains("retirer j'adore") ||
+                t.contains("supprimer la mention j'adore") || d.contains("supprimer la mention j'adore") ||
+                t.contains("supprimer j'adore") || d.contains("supprimer j'adore") ||
+                t.contains("retirer la mention jadore") || d.contains("retirer la mention jadore") ||
+                t.contains("retirer jadore") || d.contains("retirer jadore") ||
+                t.contains("supprimer la mention jadore") || d.contains("supprimer la mention jadore") ||
+                t.contains("supprimer jadore") || d.contains("supprimer jadore") ||
+                t == "adoré" || d == "adoré" ||
+                t == "adorée" || d == "adorée" ||
+                t == "adoree" || d == "adoree" ||
+                t == "je n'aime plus" || d == "je n'aime plus" ||
                 t.startsWith("je n'aime plus") || d.startsWith("je n'aime plus") ||
+                t == "je naime plus" || d == "je naime plus" ||
                 t == "ne plus aimer" || d == "ne plus aimer" ||
                 t.contains("ne plus aimer") || d.contains("ne plus aimer") ||
                 t.contains("retirer la mention j'aime") || d.contains("retirer la mention j'aime") ||
                 t.contains("retirer j'aime") || d.contains("retirer j'aime") ||
                 t.contains("supprimer la mention j'aime") || d.contains("supprimer la mention j'aime") ||
+                t.contains("supprimer j'aime") || d.contains("supprimer j'aime") ||
                 t == "aimé" || d == "aimé" ||
                 t == "aimée" || d == "aimée" ||
                 t == "unlike" || d == "unlike" ||
                 t == "liked" || d == "liked" ||
                 d.startsWith("unlike ")
 
-            val bySelectedId = (vid.contains("like_button") || vid.contains("clips_like") || vid.contains("ufi_like")) &&
+            val bySelectedId = (vid.contains("like_button") || vid.contains("clips_like") ||
+                vid.contains("ufi_like") || vid.contains("heart")) &&
                 !vid.contains("count") &&
+                !vid.contains("likers") &&
                 snap.isSelected
 
             byLabel || bySelectedId
@@ -1241,9 +1321,11 @@ object AccessibilityNodeFinder {
             .filter { snap ->
                 val t = norm(snap.text).lowercase()
                 val d = norm(snap.contentDesc).lowercase()
+                val l = norm(snap.combinedLabel).lowercase()
                 val exactText = t == "suivre" || t == "suivre en retour" ||
                     t == "s'abonner" || t == "sabonner" || t == "s'abonner en retour" ||
-                    t == "follow" || t == "follow back"
+                    t == "follow" || t == "follow back" ||
+                    l == "suivre" || l == "s'abonner" || l == "sabonner" || l == "follow"
                 val exactDesc = d == "suivre" || d == "suivre en retour" ||
                     d == "s'abonner" || d == "sabonner" || d == "s'abonner en retour" ||
                     d == "follow" || d == "follow back" ||
@@ -1254,7 +1336,7 @@ object AccessibilityNodeFinder {
                 if (snap.bounds.width() <= 20 || snap.bounds.height() <= 16) return@filter false
 
                 if (messageBtn != null) {
-                    val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.12f)
+                    val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.14f)
                     val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
                     sameRow && leftOfMessage
                 } else {
@@ -1262,7 +1344,8 @@ object AccessibilityNodeFinder {
                     snap.bounds.centerX() <= wb.left + (wb.width() * 0.72f) || snap.bounds.width() >= (wb.width() * 0.30f)
                 }
             }
-            .minByOrNull { it.bounds.top }
+            .sortedWith(compareBy<ScreenNodeSnapshot>({ !it.isClickable }, { it.bounds.top }))
+            .firstOrNull()
     }
 
     fun isAlreadyFollowingOnInstagram(
@@ -1337,6 +1420,30 @@ object AccessibilityNodeFinder {
         }
     }
 
+    fun findAppChooserInstagram(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
+        val hasChooser = nodes.any {
+            val l = norm(it.combinedLabel).lowercase()
+            l.contains("ouvrir avec") || l.contains("open with") || l.contains("toujours") || l.contains("une seule fois")
+        }
+        if (!hasChooser) return null
+        // Prefer Instagram Lite first, then full Instagram app; never tap dialog title or Chrome/Firefox!
+        return nodes.firstOrNull { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            l.contains("instagram lite") &&
+                !l.contains("ouvrir avec") &&
+                !l.contains("open with") &&
+                l.length <= 36
+        } ?: nodes.firstOrNull { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            (l == "instagram" || l.startsWith("instagram ")) &&
+                !l.contains("ouvrir avec") &&
+                !l.contains("open with") &&
+                !l.contains("chrome") &&
+                !l.contains("firefox") &&
+                l.length <= 36
+        }
+    }
+
     fun getBrowserUrlBarText(
         nodes: List<ScreenNodeSnapshot>,
         screenHeight: Int,
@@ -1389,7 +1496,9 @@ object AccessibilityNodeFinder {
         val hasAction = nodes.any { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             l == "suivre" || l == "suivi(e)" || l == "follow" || l == "following" ||
-                l == "j'aime" || l == "jaime" || l == "j'adore" || l == "like" ||
+                l == "j'adore" || l == "jadore" || l == "je n'adore plus" || l == "je nadore plus" ||
+                l == "ne plus adorer" ||
+                l == "j'aime" || l == "jaime" || l == "like" ||
                 l == "je n'aime plus" || l == "unlike" || l == "message"
         }
         return hasIgMarker && hasAction
@@ -1411,13 +1520,14 @@ object AccessibilityNodeFinder {
             if (isBrowserToolbarClose && (l == "fermer" || l == "close")) {
                 return@pickTightestMatch false
             }
-            l.length <= 36 && (
+            l.length <= 42 && (
                 l == "pas maintenant" ||
                     l == "plus tard" ||
                     l == "non merci" ||
                     l == "not now" ||
                     l == "continuer sur le web" ||
                     l == "continuer dans le navigateur" ||
+                    l == "refuser les cookies optionnels" ||
                     l == "fermer" ||
                     l == "close"
                 )

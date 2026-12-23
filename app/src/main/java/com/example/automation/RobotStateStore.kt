@@ -27,9 +27,9 @@ enum class WorkflowStep(val stepNumber: Int, val label: String) {
     IDLE(0, "En attente de démarrage"),
     SELECT_TASK(1, "Abonnement / J'aime"),
     TAP_COMMENCER(2, "Commencer la tâche"),
-    OPEN_INSTAGRAM(3, "Ouvrir Instagram Web"),
-    WAIT_AND_SUIVRE(4, "Suivre / J'aime (Web)"),
-    RETURN_TO_CHROME(5, "Retour onglet pr.social"),
+    OPEN_INSTAGRAM(3, "Ouvrir App Instagram"),
+    WAIT_AND_SUIVRE(4, "Suivre / J'aime (App IG)"),
+    RETURN_TO_CHROME(5, "Retour navigateur"),
     TAP_VERIFIER(6, "Vérifier la tâche"),
     TAP_NEXT_TASK(7, "Tâche suivante ↻")
 }
@@ -43,6 +43,7 @@ data class RobotLaneUiState(
 )
 
 sealed interface RobotCommand {
+    data class SelectTarget(val target: RobotTarget) : RobotCommand
     data class StartOrResume(val target: RobotTarget) : RobotCommand
     data class Pause(val target: RobotTarget) : RobotCommand
     data class Stop(val target: RobotTarget) : RobotCommand
@@ -72,10 +73,13 @@ object RobotStateStore {
     private val _isServiceConnected = MutableStateFlow(false)
     val isServiceConnected: StateFlow<Boolean> = _isServiceConnected.asStateFlow()
 
+    private val _selectedTarget = MutableStateFlow(RobotTarget.CHROME)
+    val selectedTarget: StateFlow<RobotTarget> = _selectedTarget.asStateFlow()
+
     private val _chromeState = MutableStateFlow(
         RobotLaneUiState(
             target = RobotTarget.CHROME,
-            statusDetail = "PR.social Chrome prêt (IG Web)"
+            statusDetail = "Prêt — Chrome + App IG"
         )
     )
     val chromeState: StateFlow<RobotLaneUiState> = _chromeState.asStateFlow()
@@ -83,7 +87,7 @@ object RobotStateStore {
     private val _firefoxState = MutableStateFlow(
         RobotLaneUiState(
             target = RobotTarget.FIREFOX,
-            statusDetail = "PR.social Firefox prêt (IG Web)"
+            statusDetail = "Prêt — Firefox + App IG"
         )
     )
     val firefoxState: StateFlow<RobotLaneUiState> = _firefoxState.asStateFlow()
@@ -94,7 +98,7 @@ object RobotStateStore {
     private val _currentStep = MutableStateFlow(WorkflowStep.IDLE)
     val currentStep: StateFlow<WorkflowStep> = _currentStep.asStateFlow()
 
-    private val _statusDetail = MutableStateFlow("2 robots prêts : PR.social Chrome & PR.social Firefox")
+    private val _statusDetail = MutableStateFlow("Safidio Chrome na Firefox (+ App Instagram)")
     val statusDetail: StateFlow<String> = _statusDetail.asStateFlow()
 
     private val _lastVoiceAnnouncement = MutableStateFlow("")
@@ -114,6 +118,11 @@ object RobotStateStore {
 
     private var logCounter = 0L
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+
+    fun setSelectedTarget(target: RobotTarget) {
+        _selectedTarget.value = target
+        syncAggregates()
+    }
 
     fun laneStateFlow(target: RobotTarget): StateFlow<RobotLaneUiState> = when (target) {
         RobotTarget.CHROME -> chromeState
@@ -141,10 +150,10 @@ object RobotStateStore {
             syncAggregates()
         } else {
             if (_chromeState.value.runStatus == RobotRunStatus.IDLE) {
-                _chromeState.value = _chromeState.value.copy(statusDetail = "Prêt — Chrome IG Web")
+                _chromeState.value = _chromeState.value.copy(statusDetail = "Prêt — Chrome + App IG")
             }
             if (_firefoxState.value.runStatus == RobotRunStatus.IDLE) {
-                _firefoxState.value = _firefoxState.value.copy(statusDetail = "Prêt — Firefox IG Web")
+                _firefoxState.value = _firefoxState.value.copy(statusDetail = "Prêt — Firefox + App IG")
             }
             syncAggregates()
         }

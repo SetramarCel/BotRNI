@@ -49,6 +49,7 @@ data class RobotDashboardUiState(
     val config: RobotConfig = RobotConfig(),
     val logs: List<RobotLogEntry> = emptyList(),
     val installedApps: InstalledAppsStatus = InstalledAppsStatus(),
+    val selectedTarget: RobotTarget = RobotTarget.CHROME,
     val chromeLane: RobotLaneUiState = RobotLaneUiState(RobotTarget.CHROME),
     val firefoxLane: RobotLaneUiState = RobotLaneUiState(RobotTarget.FIREFOX)
 )
@@ -76,9 +77,10 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val lanesFlow = combine(
+        RobotStateStore.selectedTarget,
         RobotStateStore.chromeState,
         RobotStateStore.firefoxState
-    ) { chrome, firefox -> chrome to firefox }
+    ) { selected, chrome, firefox -> Triple(selected, chrome, firefox) }
 
     val uiState: StateFlow<RobotDashboardUiState> = combine(
         runtimeFlow,
@@ -91,7 +93,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     ) { values ->
         val runtime = values[0] as RuntimeSnapshot
         @Suppress("UNCHECKED_CAST")
-        val lanes = values[1] as Pair<RobotLaneUiState, RobotLaneUiState>
+        val lanes = values[1] as Triple<RobotTarget, RobotLaneUiState, RobotLaneUiState>
         val totalCount = values[2] as Int
         val config = values[3] as RobotConfig
         @Suppress("UNCHECKED_CAST")
@@ -105,13 +107,14 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             currentStep = runtime.step,
             statusDetail = runtime.detail,
             lastVoiceAnnouncement = lastAnnouncement,
-            sessionCompleted = lanes.first.sessionCompleted + lanes.second.sessionCompleted,
+            sessionCompleted = lanes.second.sessionCompleted + lanes.third.sessionCompleted,
             totalCompleted = totalCount,
             config = config,
             logs = logs,
             installedApps = apps,
-            chromeLane = lanes.first,
-            firefoxLane = lanes.second
+            selectedTarget = lanes.first,
+            chromeLane = lanes.second,
+            firefoxLane = lanes.third
         )
     }.stateIn(
         scope = viewModelScope,
@@ -136,6 +139,18 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             instagramLiteInstalled = isPackageInstalled(ctx, "com.instagram.lite"),
             instagramFullInstalled = isPackageInstalled(ctx, "com.instagram.android")
         )
+    }
+
+    fun selectTarget(target: RobotTarget) {
+        val mode = when (target) {
+            RobotTarget.CHROME -> BrowserProfileMode.CHROME_AND_IG_LITE
+            RobotTarget.FIREFOX -> BrowserProfileMode.FIREFOX_AND_IG_LITE
+        }
+        RobotStateStore.setSelectedTarget(target)
+        RobotStateStore.sendCommand(RobotCommand.SelectTarget(target))
+        viewModelScope.launch {
+            repository.updateConfig { it.copy(browserProfileMode = mode) }
+        }
     }
 
     fun startOrResume(target: RobotTarget) {
@@ -205,6 +220,12 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateBrowserProfileMode(mode: BrowserProfileMode) {
+        val target = when (mode) {
+            BrowserProfileMode.CHROME_AND_IG_LITE -> RobotTarget.CHROME
+            BrowserProfileMode.FIREFOX_AND_IG_LITE -> RobotTarget.FIREFOX
+        }
+        RobotStateStore.setSelectedTarget(target)
+        RobotStateStore.sendCommand(RobotCommand.SelectTarget(target))
         viewModelScope.launch {
             repository.updateConfig { it.copy(browserProfileMode = mode) }
         }

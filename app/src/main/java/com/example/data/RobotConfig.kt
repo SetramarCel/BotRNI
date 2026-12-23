@@ -2,16 +2,12 @@ package com.example.data
 
 enum class BrowserProfileMode(val label: String, val description: String) {
     CHROME_AND_IG_LITE(
-        label = "Chrome + Instagram Lite",
-        description = "Mandeha amin'ny Chrome sy ny app Instagram Lite (fomba taloha)."
+        label = "PR.social Chrome + App Instagram",
+        description = "Miasa amin'ny Chrome sy ny application Instagram (flottant manga tokana)."
     ),
-    FIREFOX_WEB_ONLY(
-        label = "Firefox (PR.social + IG Web)",
-        description = "Mandeha ao anatin'ny Firefox ihany — Instagram misokatra amin'ny onglet web ao anaty Firefox."
-    ),
-    AUTO_ALTERNATE(
-        label = "Auto (Chrome ↔ Firefox)",
-        description = "Rehefa pause ny iray (« Une pause pour protéger vos comptes ») dia mifindra ho azy amin'ny ilany."
+    FIREFOX_AND_IG_LITE(
+        label = "PR.social Firefox + App Instagram",
+        description = "Miasa amin'ny Firefox sy ny application Instagram (flottant volomboasary tokana)."
     )
 }
 

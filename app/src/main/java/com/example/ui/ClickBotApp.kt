@@ -135,12 +135,10 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                         onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
                         onOpenBrowserPrSocial = { target -> viewModel.openPrSocialInBrowser(context, target) },
                         onOpenVoiceCommand = { viewModel.openVoiceCommandDialog(context) },
+                        onSelectTarget = { target -> viewModel.selectTarget(target) },
                         onStartLane = { target -> viewModel.startOrResume(target) },
                         onPauseLane = { target -> viewModel.pause(target) },
                         onStopLane = { target -> viewModel.stop(target) },
-                        onStartAll = { viewModel.startAll() },
-                        onPauseAll = { viewModel.pauseAll() },
-                        onStopAll = { viewModel.stopAll() },
                         onClearLogs = { viewModel.clearLogs() },
                         onOpenGuideTab = { selectedTabIndex = 2 }
                     )

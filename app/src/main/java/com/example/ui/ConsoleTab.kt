@@ -78,28 +78,34 @@ fun ConsoleTab(
     onOpenAccessibilitySettings: () -> Unit,
     onOpenBrowserPrSocial: (RobotTarget) -> Unit,
     onOpenVoiceCommand: () -> Unit,
+    onSelectTarget: (RobotTarget) -> Unit,
     onStartLane: (RobotTarget) -> Unit,
     onPauseLane: (RobotTarget) -> Unit,
     onStopLane: (RobotTarget) -> Unit,
-    onStartAll: () -> Unit,
-    onPauseAll: () -> Unit,
-    onStopAll: () -> Unit,
     onClearLogs: () -> Unit,
     onOpenGuideTab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val anyRunning = state.chromeLane.runStatus == RobotRunStatus.RUNNING ||
-        state.chromeLane.runStatus == RobotRunStatus.WAITING_LOADING ||
-        state.firefoxLane.runStatus == RobotRunStatus.RUNNING ||
-        state.firefoxLane.runStatus == RobotRunStatus.WAITING_LOADING
-    val anyPaused = state.chromeLane.runStatus == RobotRunStatus.PAUSED ||
-        state.firefoxLane.runStatus == RobotRunStatus.PAUSED
+    val activeTarget = state.selectedTarget
+    val activeLane = if (activeTarget == RobotTarget.CHROME) state.chromeLane else state.firefoxLane
+    val otherLane = if (activeTarget == RobotTarget.CHROME) state.firefoxLane else state.chromeLane
+    val activeAccent = if (activeTarget == RobotTarget.CHROME) ChromeBlue else FirefoxOrange
+    val activeBrowserInstalled = if (activeTarget == RobotTarget.CHROME) {
+        state.installedApps.chromeInstalled
+    } else {
+        state.installedApps.firefoxInstalled
+    }
+    val igAppInstalled = state.installedApps.instagramLiteInstalled || state.installedApps.instagramFullInstalled
+
+    val isActiveRunning = activeLane.runStatus == RobotRunStatus.RUNNING ||
+        activeLane.runStatus == RobotRunStatus.WAITING_LOADING
+    val isActivePaused = activeLane.runStatus == RobotRunStatus.PAUSED
 
     val statusColor by animateColorAsState(
         targetValue = when {
             !state.isServiceEnabled -> WaitAmber
-            anyRunning -> SignalGreen
-            anyPaused -> EmberOrange
+            isActiveRunning -> SignalGreen
+            isActivePaused -> EmberOrange
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         label = "status_color"
@@ -165,7 +171,7 @@ fun ConsoleTab(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = if (state.isServiceEnabled) {
-                                            "2 robots Web actifs • 2 flottants"
+                                            "1 flottant actif • ${activeTarget.shortLabel} + App IG"
                                         } else {
                                             "Accessibilité requise"
                                         },
@@ -176,7 +182,7 @@ fun ConsoleTab(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "PR.social Chrome & Firefox",
+                                text = "PR.social + App Instagram",
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = Color(0xFFF3F6FC)
                             )
@@ -189,9 +195,9 @@ fun ConsoleTab(
                     ) {
                         Text(
                             text = if (state.isServiceEnabled) {
-                                "Mijanona ao anaty navigateur avy ny Chrome sy Firefox (IG Web — tsy mila APK Instagram). Afaka manao Pause ny iray tsy manakorontana ny iray!"
+                                "Safidio Chrome na Firefox eto ambany — 1 ihany ny flottant miseho. Rehefa manao Pause Chrome ianao dia soloana ny kaonty Instagram dia fidio Firefox."
                             } else {
-                                "Activez falieryzaoahhh dans Paramètres > Accessibilité pour afficher les 2 boutons flottants (Chrome & Firefox)."
+                                "Activez falieryzaoahhh dans Paramètres > Accessibilité pour afficher le bouton flottant choisi (Chrome ou Firefox + App Instagram)."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -233,21 +239,21 @@ fun ConsoleTab(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             MetricPill(
-                                label = "Session (2)",
-                                value = "${state.sessionCompleted}",
-                                accent = EmberOrange,
+                                label = activeTarget.shortLabel,
+                                value = "${activeLane.sessionCompleted}",
+                                accent = activeAccent,
                                 modifier = Modifier.weight(1f)
                             )
                             MetricPill(
-                                label = "Total vérifié",
+                                label = otherLane.target.shortLabel,
+                                value = "${otherLane.sessionCompleted}",
+                                accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricPill(
+                                label = "Total",
                                 value = "${state.totalCompleted}",
                                 accent = SignalGreen,
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricPill(
-                                label = "Limite/robot",
-                                value = if (state.config.maxTasksPerRun == 0) "∞" else "${state.config.maxTasksPerRun}",
-                                accent = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -276,88 +282,76 @@ fun ConsoleTab(
                             ) {
                                 Text("Voir les démarches pas à pas")
                             }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = onStartAll,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("start_all_robots_button"),
-                                    shape = MaterialTheme.shapes.medium,
-                                    colors = ButtonDefaults.buttonColors(containerColor = SignalGreen)
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Alefa ny 2", maxLines = 1)
-                                }
-                                Button(
-                                    onClick = onPauseAll,
-                                    enabled = anyRunning,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("pause_all_robots_button"),
-                                    shape = MaterialTheme.shapes.medium,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = WaitAmber,
-                                        contentColor = Color(0xFF1F1600)
-                                    )
-                                ) {
-                                    Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Pause 2", maxLines = 1)
-                                }
-                                Button(
-                                    onClick = onStopAll,
-                                    enabled = anyRunning || anyPaused,
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("stop_all_robots_button"),
-                                    shape = MaterialTheme.shapes.medium,
-                                    colors = ButtonDefaults.buttonColors(containerColor = StopCrimson)
-                                ) {
-                                    Icon(Icons.Rounded.Stop, contentDescription = "Tout arrêter", modifier = Modifier.size(18.dp))
-                                }
-                            }
                         }
                     }
                 }
             }
         }
 
-        // 2. Robot Card #1: PR.social Chrome (Web-only, no IG APK)
+        // 2. Single Floating Overlay Selector (Chrome vs Firefox — only 1 visible at a time)
         item {
-            DualRobotControlCard(
-                lane = state.chromeLane,
-                accentColor = ChromeBlue,
-                subtitle = "Chrome Web + Instagram Web (tsisy APK IG)",
-                isServiceEnabled = state.isServiceEnabled,
-                isBrowserInstalled = state.installedApps.chromeInstalled,
-                onStart = { onStartLane(RobotTarget.CHROME) },
-                onPause = { onPauseLane(RobotTarget.CHROME) },
-                onStop = { onStopLane(RobotTarget.CHROME) },
-                onOpenBrowser = { onOpenBrowserPrSocial(RobotTarget.CHROME) },
-                tagPrefix = "chrome_robot"
-            )
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Safidio ny flottant hampiasaina",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "1 ihany no miseho eo ambony écran (miaraka amin'ny application Instagram).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TargetSelectorChip(
+                            target = RobotTarget.CHROME,
+                            count = state.chromeLane.sessionCompleted,
+                            selected = activeTarget == RobotTarget.CHROME,
+                            accentColor = ChromeBlue,
+                            onClick = { onSelectTarget(RobotTarget.CHROME) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TargetSelectorChip(
+                            target = RobotTarget.FIREFOX,
+                            count = state.firefoxLane.sessionCompleted,
+                            selected = activeTarget == RobotTarget.FIREFOX,
+                            accentColor = FirefoxOrange,
+                            onClick = { onSelectTarget(RobotTarget.FIREFOX) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
 
-        // 3. Robot Card #2: PR.social Firefox (Web-only, no IG APK)
+        // 3. Active Robot Control Card (Selected Browser + Native Instagram App)
         item {
+            val igLabel = when {
+                state.installedApps.instagramLiteInstalled -> "Instagram Lite prêt"
+                state.installedApps.instagramFullInstalled -> "App Instagram prête"
+                else -> "App Instagram tsy hita"
+            }
             DualRobotControlCard(
-                lane = state.firefoxLane,
-                accentColor = FirefoxOrange,
-                subtitle = "Firefox Web + Instagram Web (tsisy APK IG)",
+                lane = activeLane,
+                accentColor = activeAccent,
+                subtitle = "${activeTarget.shortLabel} + $igLabel",
                 isServiceEnabled = state.isServiceEnabled,
-                isBrowserInstalled = state.installedApps.firefoxInstalled,
-                onStart = { onStartLane(RobotTarget.FIREFOX) },
-                onPause = { onPauseLane(RobotTarget.FIREFOX) },
-                onStop = { onStopLane(RobotTarget.FIREFOX) },
-                onOpenBrowser = { onOpenBrowserPrSocial(RobotTarget.FIREFOX) },
-                tagPrefix = "firefox_robot"
+                isBrowserInstalled = activeBrowserInstalled && igAppInstalled,
+                onStart = { onStartLane(activeTarget) },
+                onPause = { onPauseLane(activeTarget) },
+                onStop = { onStopLane(activeTarget) },
+                onOpenBrowser = { onOpenBrowserPrSocial(activeTarget) },
+                tagPrefix = if (activeTarget == RobotTarget.CHROME) "chrome_robot" else "firefox_robot"
             )
         }
 
@@ -399,25 +393,21 @@ fun ConsoleTab(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Fomba fiasany (Chrome & Firefox Web)",
+                            text = "Fomba fiasany (${activeTarget.shortLabel} + App IG)",
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
                     Text(
-                        text = "Samy manana ny bouton flottant-ny ny PR.social Chrome sy PR.social Firefox. Rehefa zaraina 2 ny écran dia afaka miasa miaraka izy 2, ary mijanona ao anaty navigateur avy ny Instagram Web.",
+                        text = "Rehefa manokatra lien Instagram avy ao amin'ny ${activeTarget.shortLabel} izy dia miditra ao amin'ny application Instagram (tadidiny aloha ny @anaran'olona), manao Suivre / S'abonner na J'aime, dia miverina eo amin'ny ${activeTarget.shortLabel}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val activeStep = when {
-                        state.chromeLane.runStatus == RobotRunStatus.RUNNING -> state.chromeLane.currentStep
-                        state.firefoxLane.runStatus == RobotRunStatus.RUNNING -> state.firefoxLane.currentStep
-                        else -> WorkflowStep.IDLE
-                    }
+                    val activeStep = if (isActiveRunning) activeLane.currentStep else WorkflowStep.IDLE
                     val steps = listOf(
                         WorkflowStep.SELECT_TASK to "Tsindry « Abonnement / J'aime » (tsisy Commentaire)",
-                        WorkflowStep.OPEN_INSTAGRAM to "Sokafany ao anaty onglet Instagram Web",
-                        WorkflowStep.WAIT_AND_SUIVRE to "Suivre / J'aime ao anaty navigateur ihany",
-                        WorkflowStep.RETURN_TO_CHROME to "Miverina amin'ny onglet pr.social",
+                        WorkflowStep.OPEN_INSTAGRAM to "Sokafany ao amin'ny App Instagram",
+                        WorkflowStep.WAIT_AND_SUIVRE to "Hamarino @username dia Suivre / J'aime",
+                        WorkflowStep.RETURN_TO_CHROME to "Miverina ao amin'ny ${activeTarget.shortLabel}",
                         WorkflowStep.TAP_VERIFIER to "Vérifier sy Tâche suivante"
                     )
                     steps.forEach { (step, desc) ->
@@ -425,7 +415,7 @@ fun ConsoleTab(
                             number = step.stepNumber,
                             title = step.label,
                             description = desc,
-                            isActive = activeStep == step && anyRunning
+                            isActive = activeStep == step && isActiveRunning
                         )
                     }
                 }
@@ -466,7 +456,7 @@ fun ConsoleTab(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "Aucune action enregistrée. Activez le service puis démarrez Chrome, Firefox, ou les deux.",
+                        text = "Aucune action enregistrée. Safidio Chrome na Firefox (+ App Instagram) dia tsindrio Démarrer.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -510,6 +500,72 @@ fun ConsoleTab(
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun TargetSelectorChip(
+    target: RobotTarget,
+    count: Int,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) accentColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) accentColor else MaterialTheme.colorScheme.outline
+        ),
+        modifier = modifier
+            .height(58.dp)
+            .testTag("select_target_${target.name.lowercase()}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = target.shortLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (selected) accentColor else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$count ✓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Actif",
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
     }
 }
 

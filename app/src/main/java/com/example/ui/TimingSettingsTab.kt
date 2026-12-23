@@ -87,7 +87,7 @@ fun TimingSettingsTab(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Mode Navigateur (Chrome / Firefox)",
+                            text = "Flottant actif (Chrome / Firefox + App IG)",
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -295,7 +295,7 @@ fun TimingSettingsTab(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Retour d'Instagram Lite vers Chrome",
+                        text = "Retour d'App Instagram vers navigateur",
                         style = MaterialTheme.typography.titleMedium
                     )
                     ReturnToChromeMode.entries.forEach { mode ->
@@ -381,7 +381,7 @@ fun TimingSettingsTab(
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = "Affiche les boutons Démarrer, Pause et Stop par-dessus Chrome et Instagram Lite.",
+                            text = "Affiche un seul panneau flottant (Chrome ou Firefox) par-dessus le navigateur et l'application Instagram.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
