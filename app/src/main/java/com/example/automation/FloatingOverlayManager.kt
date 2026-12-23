@@ -21,10 +21,7 @@ import kotlin.math.abs
 @SuppressLint("SetTextI18n")
 class FloatingOverlayManager(
     private val context: Context,
-    private val windowManager: WindowManager,
-    val target: RobotTarget,
-    private val initialYDp: Int,
-    private val showMicButton: Boolean = false
+    private val windowManager: WindowManager
 ) {
     private var rootView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
@@ -41,29 +38,10 @@ class FloatingOverlayManager(
     private var stopButton: TextView? = null
     private var micButton: TextView? = null
 
-    private val accentHex: String
-        get() = when (target) {
-            RobotTarget.CHROME -> "#3B82F6"
-            RobotTarget.FIREFOX -> "#FF6B2C"
-        }
-
-    private val accentSoftBgHex: String
-        get() = when (target) {
-            RobotTarget.CHROME -> "#2B3B82F6"
-            RobotTarget.FIREFOX -> "#2BFF6B2C"
-        }
-
-    private val accentBorderHex: String
-        get() = when (target) {
-            RobotTarget.CHROME -> "#883B82F6"
-            RobotTarget.FIREFOX -> "#88FF6B2C"
-        }
-
-    private val accentTextHex: String
-        get() = when (target) {
-            RobotTarget.CHROME -> "#93C5FD"
-            RobotTarget.FIREFOX -> "#FDBA74"
-        }
+    private val accentHex = "#3B82F6"
+    private val accentSoftBgHex = "#2B3B82F6"
+    private val accentBorderHex = "#883B82F6"
+    private val accentTextHex = "#93C5FD"
 
     private fun dp(value: Int): Int {
         return (value * context.resources.displayMetrics.density).toInt()
@@ -86,7 +64,6 @@ class FloatingOverlayManager(
             elevation = dp(8).toFloat()
         }
 
-        // Header drag bar + dot + robot name + counter + collapse
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -104,7 +81,7 @@ class FloatingOverlayManager(
         })
 
         val title = TextView(context).apply {
-            text = target.displayName
+            text = "PR.social Chrome"
             setTextColor(Color.parseColor("#F3F6FC"))
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -167,19 +144,24 @@ class FloatingOverlayManager(
         controlsRow = btnRow
 
         val btnStart = createActionButton("▶ Start", accentHex, "#FFFFFF").apply {
-            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.StartOrResume(target)) }
+            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.StartOrResume) }
         }
         startButton = btnStart
 
         val btnPause = createActionButton("⏸ Pause", "#F59E0B", "#1A1200").apply {
-            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.Pause(target)) }
+            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.Pause) }
         }
         pauseButton = btnPause
 
         val btnStop = createActionButton("■", "#EF4444", "#FFFFFF").apply {
-            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.Stop(target)) }
+            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.Stop) }
         }
         stopButton = btnStop
+
+        val btnMic = createActionButton("🎙", "#2563EB", "#FFFFFF").apply {
+            setOnClickListener { openVoiceCommandModal() }
+        }
+        micButton = btnMic
 
         btnRow.addView(btnStart, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -194,20 +176,12 @@ class FloatingOverlayManager(
         btnRow.addView(btnStop, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(34)
-        ).apply {
-            if (showMicButton) marginEnd = dp(5)
-        })
+        ).apply { marginEnd = dp(5) })
 
-        if (showMicButton) {
-            val btnMic = createActionButton("🎙", "#2563EB", "#FFFFFF").apply {
-                setOnClickListener { openVoiceCommandModal() }
-            }
-            micButton = btnMic
-            btnRow.addView(btnMic, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(34)
-            ))
-        }
+        btnRow.addView(btnMic, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(34)
+        ))
 
         container.addView(btnRow)
 
@@ -220,7 +194,7 @@ class FloatingOverlayManager(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(10)
-            y = dp(initialYDp)
+            y = dp(64)
         }
 
         attachDragListener(headerRow, container, params)
@@ -232,7 +206,11 @@ class FloatingOverlayManager(
             windowManager.addView(container, params)
         }
 
-        renderState(RobotStateStore.getLaneState(target))
+        renderState(
+            status = RobotStateStore.runStatus.value,
+            detail = RobotStateStore.statusDetail.value,
+            completed = RobotStateStore.sessionCompletedCount.value
+        )
     }
 
     private fun createActionButton(label: String, bgHex: String, textHex: String): TextView {
@@ -303,7 +281,11 @@ class FloatingOverlayManager(
         isCollapsed = !isCollapsed
         statusText?.visibility = if (isCollapsed) View.GONE else View.VISIBLE
         collapseButton?.text = if (isCollapsed) "+" else "—"
-        renderState(RobotStateStore.getLaneState(target))
+        renderState(
+            status = RobotStateStore.runStatus.value,
+            detail = RobotStateStore.statusDetail.value,
+            completed = RobotStateStore.sessionCompletedCount.value
+        )
     }
 
     private fun openAppDashboard() {
@@ -320,10 +302,10 @@ class FloatingOverlayManager(
         runCatching { context.startActivity(intent) }
     }
 
-    fun renderState(lane: RobotLaneUiState) {
+    fun renderState(status: RobotRunStatus, detail: String, completed: Int) {
         if (rootView == null) return
 
-        val dotColor = when (lane.runStatus) {
+        val dotColor = when (status) {
             RobotRunStatus.IDLE -> "#9AA5B8"
             RobotRunStatus.RUNNING -> "#22C55E"
             RobotRunStatus.WAITING_LOADING -> "#F59E0B"
@@ -332,12 +314,11 @@ class FloatingOverlayManager(
         }
         (statusDot?.background as? GradientDrawable)?.setColor(Color.parseColor(dotColor))
 
-        counterText?.text = "${lane.sessionCompleted} ✓"
-        statusText?.text = lane.statusDetail
+        counterText?.text = "$completed ✓"
+        statusText?.text = detail
 
-        val isRunning = lane.runStatus == RobotRunStatus.RUNNING ||
-            lane.runStatus == RobotRunStatus.WAITING_LOADING
-        val isPaused = lane.runStatus == RobotRunStatus.PAUSED
+        val isRunning = status == RobotRunStatus.RUNNING || status == RobotRunStatus.WAITING_LOADING
+        val isPaused = status == RobotRunStatus.PAUSED
 
         controlsRow?.visibility = View.VISIBLE
         if (isCollapsed) {

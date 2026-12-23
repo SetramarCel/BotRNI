@@ -12,11 +12,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.automation.RobotAccessibilityService
 import com.example.automation.RobotCommand
-import com.example.automation.RobotLaneUiState
 import com.example.automation.RobotLogEntry
 import com.example.automation.RobotRunStatus
 import com.example.automation.RobotStateStore
-import com.example.automation.RobotTarget
 import com.example.automation.RobotVoiceEngine
 import com.example.automation.WorkflowStep
 import com.example.data.BrokenLinkAction
@@ -33,7 +31,6 @@ import kotlinx.coroutines.launch
 
 data class InstalledAppsStatus(
     val chromeInstalled: Boolean = false,
-    val firefoxInstalled: Boolean = false,
     val instagramLiteInstalled: Boolean = false,
     val instagramFullInstalled: Boolean = false
 )
@@ -42,16 +39,13 @@ data class RobotDashboardUiState(
     val isServiceEnabled: Boolean = false,
     val runStatus: RobotRunStatus = RobotRunStatus.IDLE,
     val currentStep: WorkflowStep = WorkflowStep.IDLE,
-    val statusDetail: String = "",
+    val statusDetail: String = "Prêt — Chrome + App Instagram",
     val lastVoiceAnnouncement: String = "",
     val sessionCompleted: Int = 0,
     val totalCompleted: Int = 0,
     val config: RobotConfig = RobotConfig(),
     val logs: List<RobotLogEntry> = emptyList(),
-    val installedApps: InstalledAppsStatus = InstalledAppsStatus(),
-    val selectedTarget: RobotTarget = RobotTarget.CHROME,
-    val chromeLane: RobotLaneUiState = RobotLaneUiState(RobotTarget.CHROME),
-    val firefoxLane: RobotLaneUiState = RobotLaneUiState(RobotTarget.FIREFOX)
+    val installedApps: InstalledAppsStatus = InstalledAppsStatus()
 )
 
 class RobotViewModel(application: Application) : AndroidViewModel(application) {
@@ -76,15 +70,9 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private val lanesFlow = combine(
-        RobotStateStore.selectedTarget,
-        RobotStateStore.chromeState,
-        RobotStateStore.firefoxState
-    ) { selected, chrome, firefox -> Triple(selected, chrome, firefox) }
-
     val uiState: StateFlow<RobotDashboardUiState> = combine(
         runtimeFlow,
-        lanesFlow,
+        RobotStateStore.sessionCompletedCount,
         repository.totalCompletedTasksFlow,
         repository.configFlow,
         RobotStateStore.logs,
@@ -92,8 +80,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         RobotStateStore.lastVoiceAnnouncement
     ) { values ->
         val runtime = values[0] as RuntimeSnapshot
-        @Suppress("UNCHECKED_CAST")
-        val lanes = values[1] as Triple<RobotTarget, RobotLaneUiState, RobotLaneUiState>
+        val sessionCount = values[1] as Int
         val totalCount = values[2] as Int
         val config = values[3] as RobotConfig
         @Suppress("UNCHECKED_CAST")
@@ -107,14 +94,11 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             currentStep = runtime.step,
             statusDetail = runtime.detail,
             lastVoiceAnnouncement = lastAnnouncement,
-            sessionCompleted = lanes.second.sessionCompleted + lanes.third.sessionCompleted,
+            sessionCompleted = sessionCount,
             totalCompleted = totalCount,
             config = config,
             logs = logs,
-            installedApps = apps,
-            selectedTarget = lanes.first,
-            chromeLane = lanes.second,
-            firefoxLane = lanes.third
+            installedApps = apps
         )
     }.stateIn(
         scope = viewModelScope,
@@ -131,50 +115,23 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         systemAccessibilityEnabled.value = isAccessibilityServiceEnabledInSettings(ctx)
         installedAppsState.value = InstalledAppsStatus(
             chromeInstalled = isPackageInstalled(ctx, "com.android.chrome") ||
-                isPackageInstalled(ctx, "com.chrome.beta"),
-            firefoxInstalled = isPackageInstalled(ctx, "org.mozilla.firefox") ||
-                isPackageInstalled(ctx, "org.mozilla.firefox_beta") ||
-                isPackageInstalled(ctx, "org.mozilla.fenix") ||
-                isPackageInstalled(ctx, "org.mozilla.focus"),
+                isPackageInstalled(ctx, "com.chrome.beta") ||
+                isPackageInstalled(ctx, "com.chrome.dev"),
             instagramLiteInstalled = isPackageInstalled(ctx, "com.instagram.lite"),
             instagramFullInstalled = isPackageInstalled(ctx, "com.instagram.android")
         )
     }
 
-    fun selectTarget(target: RobotTarget) {
-        val mode = when (target) {
-            RobotTarget.CHROME -> BrowserProfileMode.CHROME_AND_IG_LITE
-            RobotTarget.FIREFOX -> BrowserProfileMode.FIREFOX_AND_IG_LITE
-        }
-        RobotStateStore.setSelectedTarget(target)
-        RobotStateStore.sendCommand(RobotCommand.SelectTarget(target))
-        viewModelScope.launch {
-            repository.updateConfig { it.copy(browserProfileMode = mode) }
-        }
+    fun startOrResume() {
+        RobotStateStore.sendCommand(RobotCommand.StartOrResume)
     }
 
-    fun startOrResume(target: RobotTarget) {
-        RobotStateStore.sendCommand(RobotCommand.StartOrResume(target))
+    fun pause() {
+        RobotStateStore.sendCommand(RobotCommand.Pause)
     }
 
-    fun pause(target: RobotTarget) {
-        RobotStateStore.sendCommand(RobotCommand.Pause(target))
-    }
-
-    fun stop(target: RobotTarget) {
-        RobotStateStore.sendCommand(RobotCommand.Stop(target))
-    }
-
-    fun startAll() {
-        RobotStateStore.sendCommand(RobotCommand.StartAll)
-    }
-
-    fun pauseAll() {
-        RobotStateStore.sendCommand(RobotCommand.PauseAll)
-    }
-
-    fun stopAll() {
-        RobotStateStore.sendCommand(RobotCommand.StopAll)
+    fun stop() {
+        RobotStateStore.sendCommand(RobotCommand.Stop)
     }
 
     fun clearLogs() {
@@ -220,12 +177,6 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateBrowserProfileMode(mode: BrowserProfileMode) {
-        val target = when (mode) {
-            BrowserProfileMode.CHROME_AND_IG_LITE -> RobotTarget.CHROME
-            BrowserProfileMode.FIREFOX_AND_IG_LITE -> RobotTarget.FIREFOX
-        }
-        RobotStateStore.setSelectedTarget(target)
-        RobotStateStore.sendCommand(RobotCommand.SelectTarget(target))
         viewModelScope.launch {
             repository.updateConfig { it.copy(browserProfileMode = mode) }
         }
@@ -247,7 +198,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.updateConfig { it.copy(showFloatingOverlay = show) }
             RobotStateStore.sendCommand(
-                if (show) RobotCommand.ShowOverlays else RobotCommand.HideOverlays
+                if (show) RobotCommand.ShowOverlay else RobotCommand.HideOverlay
             )
         }
     }
@@ -305,14 +256,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPrSocialInChrome(context: Context) {
-        openPrSocialInBrowser(context, RobotTarget.CHROME)
-    }
-
-    fun openPrSocialInBrowser(context: Context, target: RobotTarget) {
-        val targetPackages = when (target) {
-            RobotTarget.FIREFOX -> listOf("org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "org.mozilla.focus")
-            RobotTarget.CHROME -> listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev")
-        }
+        val targetPackages = listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev")
         for (pkg in targetPackages) {
             val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://pr.social/tasks")).apply {
                 setPackage(pkg)

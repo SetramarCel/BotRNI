@@ -1396,37 +1396,13 @@ object AccessibilityNodeFinder {
         }
     }
 
-    fun findAppChooserBrowser(
-        nodes: List<ScreenNodeSnapshot>,
-        target: RobotTarget
-    ): ScreenNodeSnapshot? {
-        val hasChooser = nodes.any {
-            val l = it.combinedLabel.lowercase()
-            l.contains("ouvrir avec") || l.contains("open with") || l.contains("toujours") || l.contains("une seule fois")
-        }
-        if (!hasChooser) return null
-        val browserName = when (target) {
-            RobotTarget.CHROME -> "chrome"
-            RobotTarget.FIREFOX -> "firefox"
-        }
-        // Strictly select ONLY the target browser item — never tap dialog titles, Instagram Lite, or blind "Just once".
-        return nodes.firstOrNull { snap ->
-            val l = norm(snap.combinedLabel).lowercase()
-            l.contains(browserName) &&
-                !l.contains("instagram") &&
-                !l.contains("ouvrir avec") &&
-                !l.contains("open with") &&
-                l.length <= 36
-        }
-    }
-
     fun findAppChooserInstagram(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
         val hasChooser = nodes.any {
             val l = norm(it.combinedLabel).lowercase()
             l.contains("ouvrir avec") || l.contains("open with") || l.contains("toujours") || l.contains("une seule fois")
         }
         if (!hasChooser) return null
-        // Prefer Instagram Lite first, then full Instagram app; never tap dialog title or Chrome/Firefox!
+        // Prefer Instagram Lite first, then full Instagram app; never tap dialog title or browser!
         return nodes.firstOrNull { snap ->
             val l = norm(snap.combinedLabel).lowercase()
             l.contains("instagram lite") &&
@@ -1439,7 +1415,6 @@ object AccessibilityNodeFinder {
                 !l.contains("ouvrir avec") &&
                 !l.contains("open with") &&
                 !l.contains("chrome") &&
-                !l.contains("firefox") &&
                 l.length <= 36
         }
     }

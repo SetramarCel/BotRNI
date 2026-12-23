@@ -133,12 +133,11 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                     BottomTab.CONSOLE -> ConsoleTab(
                         state = state,
                         onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
-                        onOpenBrowserPrSocial = { target -> viewModel.openPrSocialInBrowser(context, target) },
+                        onOpenChromePrSocial = { viewModel.openPrSocialInChrome(context) },
                         onOpenVoiceCommand = { viewModel.openVoiceCommandDialog(context) },
-                        onSelectTarget = { target -> viewModel.selectTarget(target) },
-                        onStartLane = { target -> viewModel.startOrResume(target) },
-                        onPauseLane = { target -> viewModel.pause(target) },
-                        onStopLane = { target -> viewModel.stop(target) },
+                        onStartOrResume = { viewModel.startOrResume() },
+                        onPause = { viewModel.pause() },
+                        onStop = { viewModel.stop() },
                         onClearLogs = { viewModel.clearLogs() },
                         onOpenGuideTab = { selectedTabIndex = 2 }
                     )

@@ -3,11 +3,7 @@ package com.example.data
 enum class BrowserProfileMode(val label: String, val description: String) {
     CHROME_AND_IG_LITE(
         label = "PR.social Chrome + App Instagram",
-        description = "Miasa amin'ny Chrome sy ny application Instagram (flottant manga tokana)."
-    ),
-    FIREFOX_AND_IG_LITE(
-        label = "PR.social Firefox + App Instagram",
-        description = "Miasa amin'ny Firefox sy ny application Instagram (flottant volomboasary tokana)."
+        description = "Miasa amin'ny Chrome sy ny application Instagram (Instagram Lite na Instagram)."
     )
 }
 
