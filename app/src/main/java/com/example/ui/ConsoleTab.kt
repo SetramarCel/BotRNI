@@ -501,7 +501,7 @@ fun ConsoleTab(
                         )
                     }
                     Text(
-                        text = "Rehefa manokatra lien Instagram avy ao amin'ny Firefox izy dia miditra ao amin'ny application Instagram (tadidiny ny @username), manao S'abonner / Suivre na J'adore, dia miverina ao amin'ny Firefox.",
+                        text = "Rehefa manokatra lien Instagram avy ao amin'ny Firefox izy dia miditra ao amin'ny application Instagram (tadidiny ny @username), manao Suivre na J'adore, dia miverina ao amin'ny Firefox.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

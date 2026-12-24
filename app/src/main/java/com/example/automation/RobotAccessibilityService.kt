@@ -1063,7 +1063,7 @@ class RobotAccessibilityService : AccessibilityService() {
             return true
         }
 
-        // Strict @username verification before clicking S'abonner / Suivre or trusting Déjà suivi
+        // Strict @username verification before clicking Suivre or trusting Déjà suivi
         if (targetUsername != null && !targetMatches && !igProfileConfirmed) {
             RobotStateStore.updateState(
                 status = RobotRunStatus.WAITING_LOADING,
@@ -1084,7 +1084,7 @@ class RobotAccessibilityService : AccessibilityService() {
         if (followBtn != null) {
             if (!profileSettled) return false
 
-            val label = followBtn.combinedLabel.ifBlank { "S'abonner" }
+            val label = followBtn.combinedLabel.ifBlank { "Suivre" }
             RobotStateStore.updateState(
                 status = RobotRunStatus.RUNNING,
                 step = WorkflowStep.WAIT_AND_SUIVRE,
@@ -1103,7 +1103,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 val stillShowing = AccessibilityNodeFinder.findInstagramFollowButton(afterNodes, screenWidth, screenHeight, checkBounds)
                 val nowFollowing = AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(afterNodes, screenWidth, screenHeight, checkBounds)
                 if (stillShowing != null && !nowFollowing) {
-                    RobotStateStore.addLog("$surfaceTag: nouvel essai Suivre / S'abonner")
+                    RobotStateStore.addLog("$surfaceTag: nouvel essai Suivre")
                     tapSnapshot(stillShowing, preferNodeClickFirst = true, pauseOnRepeatedFailure = false)
                     waitWithPauseSupport(850L)
                 }
@@ -1139,7 +1139,7 @@ class RobotAccessibilityService : AccessibilityService() {
             return true
         }
 
-        // Scroll down safely if bio pushes Suivre / S'abonner below the visible viewport
+        // Scroll down safely if bio pushes Suivre below the visible viewport
         val profileVisible = igProfileConfirmed ||
             AccessibilityNodeFinder.isInstagramProfileHeaderVisible(nodes) ||
             timeInIgMs >= 1500L
@@ -1149,7 +1149,7 @@ class RobotAccessibilityService : AccessibilityService() {
             val scrollUpBackToTop = (igScrollAttempts == 4)
             val startY = if (scrollUpBackToTop) 0.32f else 0.76f
             val endY = if (scrollUpBackToTop) 0.78f else 0.28f
-            val actionDesc = if (scrollUpBackToTop) "miverina ambony" else "midina mitady S'abonner"
+            val actionDesc = if (scrollUpBackToTop) "miverina ambony" else "midina mitady Suivre"
             RobotStateStore.updateState(
                 status = RobotRunStatus.RUNNING,
                 step = WorkflowStep.WAIT_AND_SUIVRE,

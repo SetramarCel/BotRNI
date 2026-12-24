@@ -1317,35 +1317,52 @@ object AccessibilityNodeFinder {
         val maxBottom = minOf(wb.top + (wb.height() * 0.89f).toInt(), suggestionTop)
         val messageBtn = findProfileMessageButton(nodes, screenHeight, wb)
 
-        return nodes
-            .filter { snap ->
-                val t = norm(snap.text).lowercase()
-                val d = norm(snap.contentDesc).lowercase()
-                val l = norm(snap.combinedLabel).lowercase()
-                val exactText = t == "suivre" || t == "suivre en retour" ||
-                    t == "s'abonner" || t == "sabonner" || t == "s'abonner en retour" ||
-                    t == "follow" || t == "follow back" ||
-                    l == "suivre" || l == "s'abonner" || l == "sabonner" || l == "follow"
-                val exactDesc = d == "suivre" || d == "suivre en retour" ||
-                    d == "s'abonner" || d == "sabonner" || d == "s'abonner en retour" ||
-                    d == "follow" || d == "follow back" ||
-                    (d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par ")) ||
-                    (d.startsWith("s'abonner ") && !d.contains("abonnés") && !d.contains("abonnes"))
-                if (!(exactText || exactDesc)) return@filter false
-                if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return@filter false
-                if (snap.bounds.width() <= 20 || snap.bounds.height() <= 16) return@filter false
+        fun followRank(snap: ScreenNodeSnapshot): Int? {
+            val t = norm(snap.text).lowercase()
+            val d = norm(snap.contentDesc).lowercase()
+            val l = norm(snap.combinedLabel).lowercase()
+            if (l.contains("s'abonn") || l.contains("sabonn")) return null
 
-                if (messageBtn != null) {
-                    val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.14f)
-                    val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
-                    sameRow && leftOfMessage
-                } else {
-                    // Main profile button without Message sits on left/center or spans wide; never a small right-side suggestion button
-                    snap.bounds.centerX() <= wb.left + (wb.width() * 0.72f) || snap.bounds.width() >= (wb.width() * 0.30f)
-                }
+            val exactSuivre = t == "suivre" || t == "suivre en retour" ||
+                d == "suivre" || d == "suivre en retour" ||
+                l == "suivre" || l == "suivre en retour"
+            val suivreDesc = d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par ")
+            val exactFollow = t == "follow" || t == "follow back" ||
+                d == "follow" || d == "follow back" ||
+                l == "follow" || l == "follow back"
+
+            val rank = when {
+                exactSuivre -> 0
+                suivreDesc -> 1
+                exactFollow -> 2
+                else -> return null
             }
-            .sortedWith(compareBy<ScreenNodeSnapshot>({ !it.isClickable }, { it.bounds.top }))
+
+            if (snap.bounds.top < minTop || snap.bounds.bottom > maxBottom) return null
+            if (snap.bounds.width() <= 20 || snap.bounds.height() <= 16) return null
+
+            val validPosition = if (messageBtn != null) {
+                val sameRow = kotlin.math.abs(snap.bounds.centerY() - messageBtn.bounds.centerY()) <= (wb.height() * 0.14f)
+                val leftOfMessage = snap.bounds.centerX() < messageBtn.bounds.centerX()
+                sameRow && leftOfMessage
+            } else {
+                // Main profile button without Message sits on left/center or spans wide; never a small right-side suggestion button
+                snap.bounds.centerX() <= wb.left + (wb.width() * 0.72f) || snap.bounds.width() >= (wb.width() * 0.30f)
+            }
+            return if (validPosition) rank else null
+        }
+
+        return nodes
+            .mapNotNull { snap -> followRank(snap)?.let { rank -> snap to rank } }
+            .sortedWith(
+                compareBy<Pair<ScreenNodeSnapshot, Int>>(
+                    { it.second },
+                    { !it.first.isClickable },
+                    { it.first.bounds.top }
+                )
+            )
             .firstOrNull()
+            ?.first
     }
 
     fun isAlreadyFollowingOnInstagram(
