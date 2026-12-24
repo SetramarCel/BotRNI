@@ -24,7 +24,7 @@ enum class WorkflowStep(val stepNumber: Int, val label: String) {
     TAP_COMMENCER(2, "Commencer la tâche"),
     OPEN_INSTAGRAM(3, "Ouvrir App Instagram"),
     WAIT_AND_SUIVRE(4, "Suivre / J'adore (App IG)"),
-    RETURN_TO_CHROME(5, "Retour Chrome"),
+    RETURN_TO_CHROME(5, "Retour Firefox"),
     TAP_VERIFIER(6, "Vérifier la tâche"),
     TAP_NEXT_TASK(7, "Tâche suivante ↻")
 }
@@ -62,7 +62,7 @@ object RobotStateStore {
     private val _currentStep = MutableStateFlow(WorkflowStep.IDLE)
     val currentStep: StateFlow<WorkflowStep> = _currentStep.asStateFlow()
 
-    private val _statusDetail = MutableStateFlow("Prêt — Chrome + App Instagram")
+    private val _statusDetail = MutableStateFlow("Prêt — Firefox + App Instagram")
     val statusDetail: StateFlow<String> = _statusDetail.asStateFlow()
 
     private val _lastVoiceAnnouncement = MutableStateFlow("")
@@ -90,7 +90,7 @@ object RobotStateStore {
             _currentStep.value = WorkflowStep.IDLE
             _statusDetail.value = "Service d'accessibilité désactivé"
         } else if (_runStatus.value == RobotRunStatus.IDLE) {
-            _statusDetail.value = "Prêt — Chrome + App Instagram"
+            _statusDetail.value = "Prêt — Firefox + App Instagram"
         }
     }
 

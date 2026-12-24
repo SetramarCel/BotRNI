@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">falieryzaoahhh</string>
-    <string name="accessibility_service_description">falieryzaoahhh lit l\'écran et effectue les clics automatisés (pr.social et Instagram Lite) avec attente intelligente des chargements uniquement lorsque vous appuyez sur Démarrer.</string>
-    <string name="accessibility_service_label">falieryzaoahhh Robot</string>
-    <string name="overlay_title">falieryzaoahhh</string>
+    <string name="app_name">falieryzaoahhh FF</string>
+    <string name="accessibility_service_description">falieryzaoahhh FF lit l\'écran et effectue les clics automatisés (pr.social sur Firefox et Instagram Lite / Instagram) avec attente intelligente des chargements uniquement lorsque vous appuyez sur Démarrer.</string>
+    <string name="accessibility_service_label">falieryzaoahhh FF Robot</string>
+    <string name="overlay_title">falieryzaoahhh FF</string>
     <string name="overlay_start">Démarrer</string>
     <string name="overlay_resume">Reprendre</string>
     <string name="overlay_pause">Pause</string>

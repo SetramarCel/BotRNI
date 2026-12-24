@@ -39,7 +39,7 @@ data class RobotDashboardUiState(
     val isServiceEnabled: Boolean = false,
     val runStatus: RobotRunStatus = RobotRunStatus.IDLE,
     val currentStep: WorkflowStep = WorkflowStep.IDLE,
-    val statusDetail: String = "Prêt — Chrome + App Instagram",
+    val statusDetail: String = "Prêt — Firefox + App Instagram",
     val lastVoiceAnnouncement: String = "",
     val sessionCompleted: Int = 0,
     val totalCompleted: Int = 0,
@@ -114,9 +114,11 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         systemAccessibilityEnabled.value = isAccessibilityServiceEnabledInSettings(ctx)
         installedAppsState.value = InstalledAppsStatus(
-            chromeInstalled = isPackageInstalled(ctx, "com.android.chrome") ||
-                isPackageInstalled(ctx, "com.chrome.beta") ||
-                isPackageInstalled(ctx, "com.chrome.dev"),
+            chromeInstalled = isPackageInstalled(ctx, "org.mozilla.firefox") ||
+                isPackageInstalled(ctx, "org.mozilla.fenix") ||
+                isPackageInstalled(ctx, "org.mozilla.firefox_beta") ||
+                isPackageInstalled(ctx, "org.mozilla.focus") ||
+                isPackageInstalled(ctx, "org.mozilla.fennec_fdroid"),
             instagramLiteInstalled = isPackageInstalled(ctx, "com.instagram.lite"),
             instagramFullInstalled = isPackageInstalled(ctx, "com.instagram.android")
         )
@@ -256,7 +258,13 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPrSocialInChrome(context: Context) {
-        val targetPackages = listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev")
+        val targetPackages = listOf(
+            "org.mozilla.firefox",
+            "org.mozilla.fenix",
+            "org.mozilla.firefox_beta",
+            "org.mozilla.focus",
+            "org.mozilla.fennec_fdroid"
+        )
         for (pkg in targetPackages) {
             val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://pr.social/tasks")).apply {
                 setPackage(pkg)

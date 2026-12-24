@@ -72,7 +72,7 @@ fun SetupGuideTab(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Suivez ces 5 étapes simples (zavatra kitina ao amin'ny Paramètres) pour faire fonctionner falieryzaoahhh et les commandes vocales.",
+                        text = "Suivez ces 5 étapes simples (zavatra kitina ao amin'ny Paramètres) pour faire fonctionner falieryzaoahhh FF et les commandes vocales.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -83,13 +83,13 @@ fun SetupGuideTab(
         item {
             GuideStepCard(
                 stepNumber = 1,
-                title = "Activer falieryzaoahhh dans Accessibilité",
+                title = "Activer falieryzaoahhh FF dans Accessibilité",
                 done = isServiceEnabled,
                 instructions = listOf(
                     "Appuyez sur « Ouvrir Paramètres Accessibilité » ci-dessous.",
                     "Cherchez « Services installés » ou « Applications téléchargées ».",
-                    "Touchez « falieryzaoahhh Robot » puis activez l'interrupteur (Autoriser).",
-                    "Note Huawei / EMUI : si le bouton est grisé ou bloqué, allez dans Paramètres > Applications > falieryzaoahhh > menu ⋮ en haut > Autoriser les paramètres restreints."
+                    "Touchez « falieryzaoahhh FF Robot » puis activez l'interrupteur (Autoriser).",
+                    "Note Huawei / EMUI : si le bouton est grisé ou bloqué, allez dans Paramètres > Applications > falieryzaoahhh FF > menu ⋮ en haut > Autoriser les paramètres restreints."
                 )
             ) {
                 Button(
@@ -120,9 +120,9 @@ fun SetupGuideTab(
                 title = "Empêcher la coupure en arrière-plan",
                 done = false,
                 instructions = listOf(
-                    "Ouvrez les infos de l'application falieryzaoahhh ci-dessous.",
+                    "Ouvrez les infos de l'application falieryzaoahhh FF ci-dessous.",
                     "Allez dans Batterie (ou Lancement d'application sur Huawei).",
-                    "Désactivez « Gérer automatiquement » / mettez sur « Sans restriction » pour que le robot ne s'arrête pas entre Chrome et Instagram Lite."
+                    "Désactivez « Gérer automatiquement » / mettez sur « Sans restriction » pour que le robot ne s'arrête pas entre Firefox et Instagram Lite."
                 )
             ) {
                 OutlinedButton(
@@ -134,7 +134,7 @@ fun SetupGuideTab(
                 ) {
                     Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ouvrir Infos & Batterie falieryzaoahhh")
+                    Text("Ouvrir Infos & Batterie falieryzaoahhh FF")
                 }
             }
         }
@@ -142,12 +142,13 @@ fun SetupGuideTab(
         item {
             GuideStepCard(
                 stepNumber = 3,
-                title = "Préparer pr.social et Instagram Lite",
+                title = "Préparer Firefox et Instagram Lite",
                 done = false,
                 instructions = listOf(
-                    "Connectez-vous à votre compte Instagram dans Instagram Lite.",
-                    "Ouvrez Chrome sur https://pr.social/tasks (onglet Tâches).",
-                    "Assurez-vous que le panneau flottant falieryzaoahhh est visible en haut de l'écran."
+                    "Connectez-vous à votre compte Instagram dans Instagram Lite (ou Instagram).",
+                    "Dans Firefox > Paramètres > Ouvrir les liens dans les applis → choisissez « Toujours » (mba hisokatra ao amin'ny APK Instagram).",
+                    "Ouvrez Firefox sur https://pr.social/tasks (onglet Tâches).",
+                    "Assurez-vous que le panneau flottant orange PR.social Firefox est visible."
                 )
             ) {
                 FilledTonalButton(
@@ -159,7 +160,7 @@ fun SetupGuideTab(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ouvrir pr.social/tasks dans Chrome")
+                    Text("Ouvrir pr.social/tasks dans Firefox")
                 }
             }
         }

@@ -67,7 +67,7 @@ import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.StopCrimson
 import com.example.ui.theme.WaitAmber
 
-private val ChromeBlue = Color(0xFF3B82F6)
+private val FirefoxOrange = Color(0xFFF97316)
 
 @Composable
 fun ConsoleTab(
@@ -158,7 +158,7 @@ fun ConsoleTab(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = if (state.isServiceEnabled) {
-                                            "Chrome + App Instagram • ${state.runStatus.label}"
+                                            "Firefox + App Instagram • ${state.runStatus.label}"
                                         } else {
                                             "Accessibilité requise"
                                         },
@@ -169,7 +169,7 @@ fun ConsoleTab(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "PR.social Chrome",
+                                text = "PR.social Firefox",
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = Color(0xFFF3F6FC)
                             )
@@ -182,9 +182,9 @@ fun ConsoleTab(
                     ) {
                         Text(
                             text = if (state.isServiceEnabled) {
-                                "Miasa ao amin'ny Chrome (pr.social) sy ny application Instagram (Instagram Lite na Instagram) ihany."
+                                "Miasa ao amin'ny Firefox (pr.social) sy ny application Instagram (Instagram Lite na Instagram) ihany."
                             } else {
-                                "Activez falieryzaoahhh dans Paramètres > Accessibilité pour afficher le bouton flottant Chrome + App Instagram."
+                                "Activez falieryzaoahhh FF dans Paramètres > Accessibilité pour afficher le bouton flottant Firefox + App Instagram."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -228,7 +228,7 @@ fun ConsoleTab(
                             MetricPill(
                                 label = "Session",
                                 value = "${state.sessionCompleted}",
-                                accent = ChromeBlue,
+                                accent = FirefoxOrange,
                                 modifier = Modifier.weight(1f)
                             )
                             MetricPill(
@@ -275,7 +275,7 @@ fun ConsoleTab(
             }
         }
 
-        // 2. Main Control Card (PR.social Chrome + App Instagram)
+        // 2. Main Control Card (PR.social Firefox + App Instagram)
         item {
             val igLabel = when {
                 state.installedApps.instagramLiteInstalled -> "Instagram Lite prêt"
@@ -295,7 +295,7 @@ fun ConsoleTab(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(
                     width = if (isRunning) 1.5.dp else 1.dp,
-                    color = if (isRunning) ChromeBlue else MaterialTheme.colorScheme.outline
+                    color = if (isRunning) FirefoxOrange else MaterialTheme.colorScheme.outline
                 )
             ) {
                 Column(
@@ -317,25 +317,25 @@ fun ConsoleTab(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(ChromeBlue.copy(alpha = 0.16f)),
+                                    .background(FirefoxOrange.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Public,
-                                    contentDescription = "PR.social Chrome",
-                                    tint = ChromeBlue,
+                                    contentDescription = "PR.social Firefox",
+                                    tint = FirefoxOrange,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "PR.social Chrome",
+                                    text = "PR.social Firefox",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Chrome + $igLabel",
+                                    text = "Firefox + $igLabel",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -346,13 +346,13 @@ fun ConsoleTab(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = ChromeBlue.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, ChromeBlue.copy(alpha = 0.4f))
+                            color = FirefoxOrange.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, FirefoxOrange.copy(alpha = 0.4f))
                         ) {
                             Text(
                                 text = "${state.sessionCompleted} ✓",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = ChromeBlue,
+                                color = FirefoxOrange,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -399,7 +399,7 @@ fun ConsoleTab(
                                     .testTag("chrome_robot_start_button"),
                                 shape = MaterialTheme.shapes.medium,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isPaused) SignalGreen else ChromeBlue
+                                    containerColor = if (isPaused) SignalGreen else FirefoxOrange
                                 )
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -447,11 +447,11 @@ fun ConsoleTab(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = "Ouvrir Chrome",
+                                contentDescription = "Ouvrir Firefox",
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Chrome", maxLines = 1)
+                            Text("Firefox", maxLines = 1)
                         }
                     }
                 }
@@ -496,12 +496,12 @@ fun ConsoleTab(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Fomba fiasany (Chrome + App IG)",
+                            text = "Fomba fiasany (Firefox + App IG)",
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
                     Text(
-                        text = "Rehefa manokatra lien Instagram avy ao amin'ny Chrome izy dia miditra ao amin'ny application Instagram (tadidiny ny @username), manao S'abonner / Suivre na J'adore, dia miverina ao amin'ny Chrome.",
+                        text = "Rehefa manokatra lien Instagram avy ao amin'ny Firefox izy dia miditra ao amin'ny application Instagram (tadidiny ny @username), manao S'abonner / Suivre na J'adore, dia miverina ao amin'ny Firefox.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -510,7 +510,7 @@ fun ConsoleTab(
                         WorkflowStep.SELECT_TASK to "Tsindry « Abonnement / J'aime » (tsisy Commentaire)",
                         WorkflowStep.OPEN_INSTAGRAM to "Sokafany ao amin'ny App Instagram",
                         WorkflowStep.WAIT_AND_SUIVRE to "Hamarino @username dia Suivre / J'adore",
-                        WorkflowStep.RETURN_TO_CHROME to "Miverina ao amin'ny Chrome",
+                        WorkflowStep.RETURN_TO_CHROME to "Miverina ao amin'ny Firefox",
                         WorkflowStep.TAP_VERIFIER to "Vérifier sy Tâche suivante"
                     )
                     steps.forEach { (step, desc) ->
@@ -559,7 +559,7 @@ fun ConsoleTab(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "Aucune action enregistrée. Sokafy pr.social ao amin'ny Chrome dia tsindrio Démarrer.",
+                        text = "Aucune action enregistrée. Sokafy pr.social ao amin'ny Firefox dia tsindrio Démarrer.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

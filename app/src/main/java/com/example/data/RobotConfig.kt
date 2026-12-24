@@ -2,19 +2,19 @@ package com.example.data
 
 enum class BrowserProfileMode(val label: String, val description: String) {
     CHROME_AND_IG_LITE(
-        label = "PR.social Chrome + App Instagram",
-        description = "Miasa amin'ny Chrome sy ny application Instagram (Instagram Lite na Instagram)."
+        label = "PR.social Firefox + App Instagram",
+        description = "Miasa amin'ny Firefox sy ny application Instagram (Instagram Lite na Instagram)."
     )
 }
 
 enum class ReturnToChromeMode(val label: String, val description: String) {
     DIRECT_LAUNCH(
-        label = "Retour direct Chrome",
-        description = "Rouvre Chrome directement sur l'onglet pr.social sans passer par le menu Récents."
+        label = "Retour direct Firefox",
+        description = "Rouvre Firefox directement sur l'onglet pr.social sans passer par le menu Récents."
     ),
     RECENTS_SWITCH(
         label = "Via Récents (bouton carré)",
-        description = "Ouvre les applications récentes et sélectionne Chrome, comme un geste humain."
+        description = "Ouvre les applications récentes et sélectionne Firefox, comme un geste humain."
     )
 }
 

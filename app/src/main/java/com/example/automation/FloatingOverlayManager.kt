@@ -38,10 +38,10 @@ class FloatingOverlayManager(
     private var stopButton: TextView? = null
     private var micButton: TextView? = null
 
-    private val accentHex = "#3B82F6"
-    private val accentSoftBgHex = "#2B3B82F6"
-    private val accentBorderHex = "#883B82F6"
-    private val accentTextHex = "#93C5FD"
+    private val accentHex = "#F97316"
+    private val accentSoftBgHex = "#2BF97316"
+    private val accentBorderHex = "#88F97316"
+    private val accentTextHex = "#FDBA74"
 
     private fun dp(value: Int): Int {
         return (value * context.resources.displayMetrics.density).toInt()
@@ -81,7 +81,7 @@ class FloatingOverlayManager(
         })
 
         val title = TextView(context).apply {
-            text = "PR.social Chrome"
+            text = "PR.social Firefox"
             setTextColor(Color.parseColor("#F3F6FC"))
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -158,7 +158,7 @@ class FloatingOverlayManager(
         }
         stopButton = btnStop
 
-        val btnMic = createActionButton("🎙", "#2563EB", "#FFFFFF").apply {
+        val btnMic = createActionButton("🎙", "#EA580C", "#FFFFFF").apply {
             setOnClickListener { openVoiceCommandModal() }
         }
         micButton = btnMic

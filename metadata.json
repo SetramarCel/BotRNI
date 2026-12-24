@@ -1,6 +1,6 @@
 {
-  "name": "falieryzaoahhh",
-  "description": "Robot automatisation Android avec détection d'écran et contrôle flottant pour tâches répétitives sur pr.social et Instagram Lite.",
+  "name": "falieryzaoahhh FF",
+  "description": "Robot automatisation Android autonome avec détection d'écran et contrôle flottant pour pr.social sur Firefox et l'application Instagram (Instagram Lite / Instagram).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

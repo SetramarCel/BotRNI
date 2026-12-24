@@ -122,7 +122,7 @@ class RobotAccessibilityService : AccessibilityService() {
         voiceEngine = RobotVoiceEngine(applicationContext)
 
         RobotStateStore.setServiceConnected(true)
-        RobotStateStore.addLog("Service connecté — PR.social Chrome + App Instagram prêt")
+        RobotStateStore.addLog("Service connecté — PR.social Firefox + App Instagram prêt")
 
         serviceScope.launch {
             preferencesRepository.configFlow.collect { config ->
@@ -214,7 +214,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 status = RobotRunStatus.RUNNING,
                 detail = "Reprise…"
             )
-            RobotStateStore.addLog("Chrome: reprise (App Instagram)")
+            RobotStateStore.addLog("Firefox: reprise (App Instagram)")
             speakCreatorNotice(force = false)
             updateKeepScreenOn()
             ensureWorkerRunning()
@@ -228,9 +228,9 @@ class RobotAccessibilityService : AccessibilityService() {
         RobotStateStore.updateState(
             status = RobotRunStatus.RUNNING,
             step = WorkflowStep.IDLE,
-            detail = "Démarrage (Chrome + App IG)…"
+            detail = "Démarrage (Firefox + App IG)…"
         )
-        RobotStateStore.addLog("PR.social Chrome démarré (App Instagram)")
+        RobotStateStore.addLog("PR.social Firefox démarré (App Instagram)")
         speakCreatorNotice(force = true)
 
         if (findChromeWindow() == null && findInstagramAppWindow() == null) {
@@ -249,7 +249,7 @@ class RobotAccessibilityService : AccessibilityService() {
             status = RobotRunStatus.PAUSED,
             detail = "En pause — ▶ Reprendre"
         )
-        RobotStateStore.addLog("Chrome: en pause")
+        RobotStateStore.addLog("Firefox: en pause")
         updateKeepScreenOn()
     }
 
@@ -457,7 +457,7 @@ class RobotAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 1. Locate Chrome window
+        // 1. Locate Firefox window
         val windowPair = chromePairQuick
         if (windowPair == null) {
             val pm = getSystemService(POWER_SERVICE) as? PowerManager
@@ -468,10 +468,10 @@ class RobotAccessibilityService : AccessibilityService() {
 
             RobotStateStore.updateState(
                 status = RobotRunStatus.WAITING_LOADING,
-                detail = if (screenLocked) "Écran mikatona" else "Chrome tsy hita — sokafy (${elapsedSec}s)"
+                detail = if (screenLocked) "Écran mikatona" else "Firefox tsy hita — sokafy (${elapsedSec}s)"
             )
             if (!screenLocked && elapsedSec >= 4L) {
-                RobotStateStore.addLog("Chrome: fanokafana indray")
+                RobotStateStore.addLog("Firefox: fanokafana indray")
                 launchChrome()
                 waitingSinceMs = System.currentTimeMillis()
             }
@@ -483,18 +483,18 @@ class RobotAccessibilityService : AccessibilityService() {
         currentWindowBounds = Rect(winBounds)
         val nodes = collectSmartNodes(root, realW, realH, winBounds)
 
-        // 2. If Chrome tab tray is open, close Instagram Web tab or pick pr.social tab
+        // 2. If Firefox tab tray is open, close Instagram Web tab or pick pr.social tab
         if (AccessibilityNodeFinder.isBrowserTabTrayOpen(nodes)) {
             waitingSinceMs = 0L
             val closeIgBtn = AccessibilityNodeFinder.findBrowserCloseInstagramTabInTray(nodes, realH, winBounds)
             val prTab = AccessibilityNodeFinder.findBrowserPrSocialTabInTray(nodes)
             when {
                 closeIgBtn != null -> {
-                    RobotStateStore.addLog("Chrome: fanidiana onglet Instagram")
+                    RobotStateStore.addLog("Firefox: fanidiana onglet Instagram")
                     tapSnapshot(closeIgBtn, preferNodeClickFirst = true, pauseOnRepeatedFailure = false)
                 }
                 prTab != null -> {
-                    RobotStateStore.addLog("Chrome: miverina onglet pr.social")
+                    RobotStateStore.addLog("Firefox: miverina onglet pr.social")
                     tapSnapshot(prTab, preferNodeClickFirst = true, pauseOnRepeatedFailure = false)
                 }
                 else -> {
@@ -505,7 +505,7 @@ class RobotAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 3. Fallback: if Chrome opened an Instagram Web tab instead of the APK
+        // 3. Fallback: if Firefox opened an Instagram Web tab instead of the APK
         if (AccessibilityNodeFinder.isBrowserOnInstagramWebPage(nodes, realH, winBounds)) {
             scrollAttemptsOnTaskList = 0
             refreshAttemptsOnTaskList = 0
@@ -564,13 +564,13 @@ class RobotAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 4. On pr.social inside Chrome (mobile OR desktop "version ordinateur")
+        // 4. On pr.social inside Firefox (mobile OR desktop "version ordinateur")
         if (!AccessibilityNodeFinder.isOnPrSocialPage(nodes)) {
             if (waitingSinceMs == 0L) waitingSinceMs = System.currentTimeMillis()
             val elapsedSec = (System.currentTimeMillis() - waitingSinceMs) / 1000L
             RobotStateStore.updateState(
                 status = RobotRunStatus.WAITING_LOADING,
-                detail = "Miandry pr.social ao amin'ny Chrome (${elapsedSec}s)…"
+                detail = "Miandry pr.social ao amin'ny Firefox (${elapsedSec}s)…"
             )
             nextEligibleStepAtMs = System.currentTimeMillis() + 300L
             return
@@ -598,7 +598,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 step = WorkflowStep.IDLE,
                 detail = "Commentaire — miala…"
             )
-            RobotStateStore.addLog("Chrome: commentaire hita — miala")
+            RobotStateStore.addLog("Firefox: commentaire hita — miala")
 
             val cancelBtn = AccessibilityNodeFinder.findCancelTaskButton(nodes)
             val startBtnNow = AccessibilityNodeFinder.findStartTaskButton(nodes)
@@ -677,7 +677,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     detail = "Validé (#$countNow) → Suivante"
                 )
                 if (sameActionAttempts == 1) {
-                    RobotStateStore.addLog("Chrome: tâche #$countNow validée!")
+                    RobotStateStore.addLog("Firefox: tâche #$countNow validée!")
                 }
             }
 
@@ -735,7 +735,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     step = WorkflowStep.TAP_VERIFIER,
                     detail = "Clic : $label"
                 )
-                RobotStateStore.addLog("Chrome: clic $label")
+                RobotStateStore.addLog("Firefox: clic $label")
                 tapSnapshot(verifyBtn, preferNodeClickFirst = false)
                 nextEligibleStepAtMs = now + 400L
                 return
@@ -744,7 +744,7 @@ class RobotAccessibilityService : AccessibilityService() {
             val elapsedVerifyMs = now - verifyStartedAtMs
             val elapsedSec = elapsedVerifyMs / 1000L
             if (elapsedVerifyMs >= VERIFY_MAX_WAIT_MS) {
-                RobotStateStore.addLog("Chrome: Vérifier niandry 2min — miverina mitady", isError = true)
+                RobotStateStore.addLog("Firefox: Vérifier niandry 2min — miverina mitady", isError = true)
                 hasVisitedInstagramForCurrentTask = false
                 expectedInstagramUsername = null
                 returnedToChromeAtMs = 0L
@@ -775,7 +775,7 @@ class RobotAccessibilityService : AccessibilityService() {
                     step = WorkflowStep.TAP_VERIFIER,
                     detail = "Vérifier indray (${elapsedSec}s / 120s)…"
                 )
-                RobotStateStore.addLog("Chrome: nouvel essai $label (${elapsedSec}s)")
+                RobotStateStore.addLog("Firefox: nouvel essai $label (${elapsedSec}s)")
                 tapSnapshot(verifyBtn, preferNodeClickFirst = preferDom)
                 nextEligibleStepAtMs = now + 350L
             } else {
@@ -814,7 +814,7 @@ class RobotAccessibilityService : AccessibilityService() {
             }
             protectionPauseUntilMs = System.currentTimeMillis() + (waitSeconds * 1000L)
             lastPauseDisplaySec = waitSeconds
-            RobotStateStore.addLog("Chrome: pause compte (${formatCooldownDuration(waitSeconds)})")
+            RobotStateStore.addLog("Firefox: pause compte (${formatCooldownDuration(waitSeconds)})")
             RobotStateStore.updateState(
                 status = RobotRunStatus.WAITING_LOADING,
                 step = WorkflowStep.IDLE,
@@ -860,7 +860,7 @@ class RobotAccessibilityService : AccessibilityService() {
             )
             if (sameActionAttempts == 1) {
                 val userMsg = expectedInstagramUsername?.let { " — tadidy @$it" } ?: ""
-                RobotStateStore.addLog("Chrome: ouverture lien App Instagram ($badge)$userMsg")
+                RobotStateStore.addLog("Firefox: ouverture lien App Instagram ($badge)$userMsg")
             }
 
             lastOpenedIgLinkAtMs = System.currentTimeMillis()
@@ -903,7 +903,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 detail = "Clic : Commencer"
             )
             if (sameActionAttempts == 1) {
-                RobotStateStore.addLog("Chrome: clic Commencer")
+                RobotStateStore.addLog("Firefox: clic Commencer")
             }
 
             tapSnapshot(startBtn, preferNodeClickFirst = preferDom)
@@ -969,7 +969,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 detail = "Sélection : $taskTitle"
             )
             if (sameActionAttempts == 1) {
-                RobotStateStore.addLog("Chrome: clic $taskTitle")
+                RobotStateStore.addLog("Firefox: clic $taskTitle")
             }
 
             tapSnapshot(taskRow, preferNodeClickFirst = preferDom)
@@ -1276,7 +1276,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 val nodes = collectSmartNodes(r, screenWidth, screenHeight, wb)
                 val cancelBtn = AccessibilityNodeFinder.findCancelTaskButton(nodes)
                 if (cancelBtn != null) {
-                    RobotStateStore.addLog("Chrome: annulation tâche bloquée")
+                    RobotStateStore.addLog("Firefox: annulation tâche bloquée")
                     tapSnapshot(cancelBtn)
                 }
             }
@@ -1288,7 +1288,7 @@ class RobotAccessibilityService : AccessibilityService() {
         RobotStateStore.updateState(
             status = RobotRunStatus.WAITING_LOADING,
             step = WorkflowStep.RETURN_TO_CHROME,
-            detail = "Retour Chrome…"
+            detail = "Retour Firefox…"
         )
         igProfileConfirmed = false
         igScrollAttempts = 0
@@ -1297,7 +1297,7 @@ class RobotAccessibilityService : AccessibilityService() {
             waitWithPauseSupport(400L)
         }
         launchChrome()
-        RobotStateStore.addLog("Tafaverina Chrome (avy App IG)")
+        RobotStateStore.addLog("Tafaverina Firefox (avy App IG)")
         returnedToChromeAtMs = System.currentTimeMillis()
         hasWaitedPostFollowVerifyDelay = false
         nextEligibleStepAtMs = System.currentTimeMillis() + 650L
@@ -1361,7 +1361,7 @@ class RobotAccessibilityService : AccessibilityService() {
             }
         }
 
-        RobotStateStore.addLog("Chrome: tafaverina pr.social")
+        RobotStateStore.addLog("Firefox: tafaverina pr.social")
         returnedToChromeAtMs = System.currentTimeMillis()
         hasWaitedPostFollowVerifyDelay = false
         nextEligibleStepAtMs = System.currentTimeMillis() + 300L
@@ -1403,7 +1403,7 @@ class RobotAccessibilityService : AccessibilityService() {
         val navLabel = soldeTab?.combinedLabel?.ifBlank { "Portefeuille" } ?: "Tâches"
         if (soldeTab != null) {
             if (soldeTachesCycleCount == 1 || soldeTachesCycleCount % 5 == 0) {
-                RobotStateStore.addLog("Chrome: actualisation $navLabel ↔ Tâches")
+                RobotStateStore.addLog("Firefox: actualisation $navLabel ↔ Tâches")
             }
             tapAtPointOrNode(
                 rawX = soldeTab.tapX,
@@ -1870,7 +1870,13 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     private fun launchChrome() {
-        val packages = listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev")
+        val packages = listOf(
+            "org.mozilla.firefox",
+            "org.mozilla.fenix",
+            "org.mozilla.firefox_beta",
+            "org.mozilla.focus",
+            "org.mozilla.fennec_fdroid"
+        )
         for (pkg in packages) {
             val intent = packageManager.getLaunchIntentForPackage(pkg)
             if (intent != null) {
@@ -1916,6 +1922,10 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     private fun isChromePackage(pkg: String): Boolean {
-        return pkg == "com.android.chrome" || pkg == "com.chrome.beta" || pkg == "com.chrome.dev"
+        return pkg == "org.mozilla.firefox" ||
+            pkg == "org.mozilla.fenix" ||
+            pkg == "org.mozilla.firefox_beta" ||
+            pkg == "org.mozilla.focus" ||
+            pkg == "org.mozilla.fennec_fdroid"
     }
 }

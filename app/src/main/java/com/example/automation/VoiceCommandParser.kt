@@ -51,10 +51,10 @@ object VoiceCommandParser {
                     "Manavao (actualiser) ny pejy"
                 )
             }
-            matchesAny(norm, "ouvrir chrome", "sokafy chrome", "chrome", "pr social", "makany chrome") -> {
+            matchesAny(norm, "ouvrir firefox", "sokafy firefox", "firefox", "forefox", "pr social", "makany firefox") -> {
                 return ParsedVoiceIntent.ActionRequest(
                     VoiceActionRequest.OpenChrome,
-                    "Manokatra Chrome"
+                    "Manokatra Firefox"
                 )
             }
         }

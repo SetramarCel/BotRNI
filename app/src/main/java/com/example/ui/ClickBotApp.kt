@@ -67,7 +67,7 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                 title = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "falieryzaoahhh",
+                            text = "falieryzaoahhh FF",
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(

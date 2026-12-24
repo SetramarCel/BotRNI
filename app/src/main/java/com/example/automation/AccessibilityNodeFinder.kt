@@ -1415,6 +1415,10 @@ object AccessibilityNodeFinder {
                 !l.contains("ouvrir avec") &&
                 !l.contains("open with") &&
                 !l.contains("chrome") &&
+                !l.contains("firefox") &&
+                !l.contains("mozilla") &&
+                !l.contains("fenix") &&
+                !l.contains("focus") &&
                 l.length <= 36
         }
     }
@@ -1539,7 +1543,8 @@ object AccessibilityNodeFinder {
                     d.contains("tabs") ||
                     d.contains("tab ") ||
                     d.contains("switch or close") ||
-                    d.contains("changer d'onglet")
+                    d.contains("changer d'onglet") ||
+                    d.contains("open tabs")
                 val isSafeDigit = inTopZone &&
                     snap.bounds.top <= strictDigitMaxTop &&
                     !vid.contains("webview") &&
@@ -1664,7 +1669,7 @@ object AccessibilityNodeFinder {
     fun findChromeInRecents(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
         return nodes.firstOrNull { snap ->
             val l = snap.combinedLabel.lowercase()
-            l == "chrome" || l.startsWith("pr.social") || l.contains("google chrome")
+            l == "firefox" || l.contains("firefox") || l.contains("mozilla") || l.startsWith("pr.social")
         }
     }
 
