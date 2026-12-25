@@ -190,11 +190,12 @@ fun SetupGuideTab(
         item {
             GuideStepCard(
                 stepNumber = 5,
-                title = "Panneau flottant unique & Pause sécurité",
+                title = "Panneau flottant unique & Écran mizara 2–4",
                 done = false,
                 instructions = listOf(
-                    "Panneau flottant IRAY ihany no miseho : afaka mandefa Chrome irery, Via irery, na « ▶ Les 2 » miaraka, ary manao Stop ny iray tsy ilaina.",
-                    "Raha efa voasuivre ilay kaonty dia tsy mikitika na inona na inona intsony izy fa miverina avy hatrany, miandry 2s dia manindry Vérifier.",
+                    "Raha te hiaraka alefa ny Chrome sy Via : apetraho amin'ny demi-écran (écran partagé) na fenêtre flottante (freeform) mba samy HITA eo amin'ny écran — na mizara 2 na 4 aza ny écran dia mandeha mitokana daholo izy ireo.",
+                    "Raha tsy misy fenêtre flottante/demi-écran (plein écran iray ihany) dia alefa iray ihany isaky ny mandeha.",
+                    "Mampiasa clic mivantana (ACTION_CLICK) aloha ny robot amin'ny multi-fenêtre ka tsy mivamadibadika na mangalatra focus intsony.",
                     "Mijanona mandeha foana ny écran rehefa miasa na iray fotsiny aza ny bot."
                 )
             )

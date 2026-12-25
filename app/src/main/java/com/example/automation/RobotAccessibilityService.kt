@@ -26,6 +26,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -103,12 +105,12 @@ class RobotAccessibilityService : AccessibilityService() {
     private var voiceEngine: RobotVoiceEngine? = null
 
     private var currentConfig = RobotConfig()
-    private var workerJob: Job? = null
+    private var chromeJob: Job? = null
+    private var viaJob: Job? = null
+    private val gestureMutex = Mutex()
 
     private val chromeSession = BotSession(BotTarget.CHROME)
     private val viaSession = BotSession(BotTarget.VIA)
-    private var turnToggle: Boolean = false
-    private var currentWindowBounds: Rect? = null
 
     @Volatile
     private var lastCreatorVoiceSpokenAtMs = 0L
@@ -309,9 +311,12 @@ class RobotAccessibilityService : AccessibilityService() {
             detail = reason
         )
         RobotStateStore.addLog("${target.shortLabel}: $reason")
-        if (!chromeSession.isRunning && !viaSession.isRunning) {
-            workerJob?.cancel()
-            workerJob = null
+        if (target == BotTarget.CHROME) {
+            chromeJob?.cancel()
+            chromeJob = null
+        } else {
+            viaJob?.cancel()
+            viaJob = null
         }
         updateKeepScreenOn()
     }
@@ -322,63 +327,44 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     private fun ensureWorkerRunning() {
-        if (workerJob?.isActive == true) return
-        workerJob = serviceScope.launch {
-            try {
-                runWorkerLoop()
-            } catch (_: CancellationException) {
-                // Normal stop
-            } catch (e: Exception) {
-                RobotStateStore.addLog("Erreur moteur: ${e.message}", isError = true)
-            }
+        if (chromeSession.isRunning && chromeJob?.isActive != true) {
+            chromeJob = serviceScope.launch { runSessionLoop(chromeSession) }
+        }
+        if (viaSession.isRunning && viaJob?.isActive != true) {
+            viaJob = serviceScope.launch { runSessionLoop(viaSession) }
         }
     }
 
-    private suspend fun runWorkerLoop() {
-        while (chromeSession.isRunning || viaSession.isRunning) {
-            val chromeReady = chromeSession.isActive
-            val viaReady = viaSession.isActive
-            if (!chromeReady && !viaReady) {
-                delay(120L)
-                continue
+    private suspend fun runSessionLoop(session: BotSession) {
+        try {
+            while (session.isRunning) {
+                if (!session.isActive) {
+                    delay(140L)
+                    continue
+                }
+                speakCreatorNotice(force = false)
+                val now = System.currentTimeMillis()
+                if (session.nextEligibleStepAtMs > now) {
+                    delay(minOf(90L, (session.nextEligibleStepAtMs - now).coerceAtLeast(30L)))
+                    continue
+                }
+                try {
+                    stepBot(session)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    RobotStateStore.addLog(
+                        "${session.target.shortLabel}: olana kely (${e.message ?: "node"}) — mitohy",
+                        isError = true
+                    )
+                    session.nextEligibleStepAtMs = System.currentTimeMillis() + 300L
+                }
+                delay(65L)
             }
-
-            speakCreatorNotice(force = false)
-
-            val now = System.currentTimeMillis()
-            val candidates = buildList {
-                if (chromeReady && chromeSession.nextEligibleStepAtMs <= now) add(chromeSession)
-                if (viaReady && viaSession.nextEligibleStepAtMs <= now) add(viaSession)
-            }
-
-            if (candidates.isEmpty()) {
-                val earliest = buildList {
-                    if (chromeReady) add(chromeSession.nextEligibleStepAtMs)
-                    if (viaReady) add(viaSession.nextEligibleStepAtMs)
-                }.minOrNull() ?: (now + 80L)
-                delay(minOf(80L, (earliest - now).coerceAtLeast(30L)))
-                continue
-            }
-
-            val chosen = if (candidates.size == 2) {
-                turnToggle = !turnToggle
-                if (turnToggle) candidates[0] else candidates[1]
-            } else {
-                candidates[0]
-            }
-
-            try {
-                stepBot(chosen)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                RobotStateStore.addLog(
-                    "${chosen.target.shortLabel}: olana kely (${e.message ?: "node"}) — mitohy",
-                    isError = true
-                )
-                chosen.nextEligibleStepAtMs = System.currentTimeMillis() + 260L
-            }
-            delay(50L)
+        } catch (_: CancellationException) {
+            // Normal stop
+        } catch (e: Exception) {
+            RobotStateStore.addLog("${session.target.shortLabel}: erreur (${e.message})", isError = true)
         }
     }
 
@@ -494,7 +480,6 @@ class RobotAccessibilityService : AccessibilityService() {
                     )
                 if (shouldAutomateIgApp) {
                     val (igRoot, igBounds) = igAppPair
-                    currentWindowBounds = Rect(igBounds)
                     val igNodes = collectSmartNodes(igRoot, realW, realH, igBounds)
                     session.scrollAttemptsOnTaskList = 0
                     session.refreshAttemptsOnTaskList = 0
@@ -557,13 +542,17 @@ class RobotAccessibilityService : AccessibilityService() {
             if (session.waitingSinceMs == 0L) session.waitingSinceMs = System.currentTimeMillis()
             val elapsedSec = (System.currentTimeMillis() - session.waitingSinceMs) / 1000L
 
+            val otherRunning = if (target == BotTarget.CHROME) viaSession.isActive else chromeSession.isActive
             RobotStateStore.updateBotState(
                 target = target,
                 status = RobotRunStatus.WAITING_LOADING,
-                detail = if (screenLocked) "Écran mikatona" else "$tag tsy hita (${elapsedSec}s)"
+                detail = when {
+                    screenLocked -> "Écran mikatona"
+                    otherRunning -> "$tag: ataovy demi-écran/flottant"
+                    else -> "$tag tsy hita (${elapsedSec}s)"
+                }
             )
             // Only auto-relaunch if the other bot isn't actively occupying full screen
-            val otherRunning = if (target == BotTarget.CHROME) viaSession.isActive else chromeSession.isActive
             if (!screenLocked && !otherRunning && elapsedSec >= 4L) {
                 RobotStateStore.addLog("$tag: fanokafana indray")
                 launchBrowser(target)
@@ -574,7 +563,6 @@ class RobotAccessibilityService : AccessibilityService() {
         }
 
         val (root, winBounds) = browserPair
-        currentWindowBounds = Rect(winBounds)
         val nodes = collectSmartNodes(root, realW, realH, winBounds)
 
         // 2. If browser tab tray is open, close Instagram Web tab or pick pr.social tab
@@ -1257,7 +1245,7 @@ class RobotAccessibilityService : AccessibilityService() {
             val definiteWrongUser = urlUsername != null && !urlUsername.equals(targetUsername, ignoreCase = true)
             if (definiteWrongUser && timeInIgMs >= 2200L) {
                 RobotStateStore.addLog("$surfaceTag: diso profil (@$urlUsername != @$targetUsername) — miverina", isError = true)
-                finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
+                finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp, markVisited = false)
                 return true
             }
 
@@ -1271,8 +1259,8 @@ class RobotAccessibilityService : AccessibilityService() {
                 session.igProfileConfirmed = true
                 RobotStateStore.addLog("$surfaceTag: tsy voavaky @$targetUsername — mandray profil eo anoloana")
             } else if (timeInIgMs >= 14_000L) {
-                RobotStateStore.addLog("$surfaceTag: niandry 14s @$targetUsername — miverina", isError = true)
-                finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
+                RobotStateStore.addLog("$surfaceTag: niandry 14s @$targetUsername — miverina tsy manao Vérifier", isError = true)
+                finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp, markVisited = false)
                 return true
             } else {
                 if (timeInIgMs >= 1800L && session.igScrollAttempts < 2 && !followOrFollowingVisible) {
@@ -1298,52 +1286,110 @@ class RobotAccessibilityService : AccessibilityService() {
             }
         }
 
-        // If ALREADY followed -> do NOT tap anything on Instagram! Return straight to site, wait 2s, then Vérifier!
-        if (AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(nodes, screenWidth, screenHeight, winBounds)) {
+        // Always check for an active Suivre / S'abonner / Sabonner button FIRST so a stray label
+        // elsewhere on the page can NEVER make the robot wrongly skip an unfollowed profile!
+        val followBtn = AccessibilityNodeFinder.findInstagramFollowButton(nodes, screenWidth, screenHeight, winBounds)
+        val alreadyFollowing = AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(nodes, screenWidth, screenHeight, winBounds)
+
+        // Only return straight to PR.social (without tapping Instagram) when truly ALREADY followed
+        // and NO Suivre / S'abonner / Sabonner button is displayed on the profile.
+        if (followBtn == null && alreadyFollowing) {
             val safeToTrust = (targetUsername != null && (targetMatches || session.igProfileConfirmed)) ||
                 (targetUsername == null && timeInIgMs >= 1400L)
             if (!safeToTrust) return false
 
             RobotStateStore.addLog("$surfaceTag: efa voasuivre" + (targetUsername?.let { " (@$it)" } ?: "") + " — retour direct")
-            finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
+            finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp, markVisited = true)
             return true
         }
 
         val profileSettled = targetMatches || session.igProfileConfirmed || timeInIgMs >= 550L
-        val followBtn = AccessibilityNodeFinder.findInstagramFollowButton(nodes, screenWidth, screenHeight, winBounds)
         if (followBtn != null) {
             if (!profileSettled) return false
 
-            val label = followBtn.combinedLabel.ifBlank { "Suivre" }
-            RobotStateStore.updateBotState(
-                target = target,
-                status = RobotRunStatus.RUNNING,
-                step = WorkflowStep.WAIT_AND_SUIVRE,
-                detail = targetUsername?.let { "@$it — $label" } ?: label
-            )
-            RobotStateStore.addLog("$surfaceTag: clic $label" + (targetUsername?.let { " (@$it)" } ?: ""))
-
-            val firstTapOk = tapSnapshot(followBtn)
-            if (!firstTapOk) {
-                RobotStateStore.addLog("$surfaceTag: clic $label tsy nandeha — andramana indray", isError = true)
-            }
-            waitWithPauseSupport(session, currentConfig.followSettleDelayMs.coerceIn(650L, 1600L))
+            // Short settle + fresh bounds re-read prevents tapping mid-layout-shift
+            waitWithPauseSupport(session, 160L)
             if (!session.isActive) return true
 
-            val checkPair = if (fromInstagramApp) findInstagramAppWindow() else findBrowserWindow(target)
-            if (checkPair != null) {
-                val (checkRoot, checkBounds) = checkPair
-                val afterNodes = collectSmartNodes(checkRoot, screenWidth, screenHeight, checkBounds)
-                val stillShowing = AccessibilityNodeFinder.findInstagramFollowButton(afterNodes, screenWidth, screenHeight, checkBounds)
-                val nowFollowing = AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(afterNodes, screenWidth, screenHeight, checkBounds)
-                if (stillShowing != null && !nowFollowing) {
-                    RobotStateStore.addLog("$surfaceTag: nouvel essai ${stillShowing.combinedLabel.ifBlank { "Suivre" }}")
-                    tapSnapshot(stillShowing, preferNodeClickFirst = true, pauseOnRepeatedFailure = false)
-                    waitWithPauseSupport(session, 750L)
+            var confirmedFollowed = false
+            var tappedAtLeastOnce = false
+            for (attempt in 0 until 3) {
+                val activePair = if (fromInstagramApp) findInstagramAppWindow() else findBrowserWindow(target)
+                val activeBtn: ScreenNodeSnapshot
+                if (activePair != null) {
+                    val (curRoot, curBounds) = activePair
+                    val curNodes = collectSmartNodes(curRoot, screenWidth, screenHeight, curBounds)
+                    val curFollowBtn = AccessibilityNodeFinder.findInstagramFollowButton(curNodes, screenWidth, screenHeight, curBounds)
+                    val curAlreadyFollowing = AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(curNodes, screenWidth, screenHeight, curBounds)
+                    if (curFollowBtn == null && curAlreadyFollowing) {
+                        confirmedFollowed = true
+                        RobotStateStore.addLog("$surfaceTag: voamarina efa voasuivre ✓")
+                        break
+                    }
+                    activeBtn = curFollowBtn ?: if (attempt == 0) followBtn else break
+                } else {
+                    if (attempt == 0) activeBtn = followBtn else break
+                }
+
+                val label = activeBtn.combinedLabel.ifBlank { "Suivre" }
+                val preferDom = (attempt == 2)
+                val allowAutoNode = (attempt != 1)
+                RobotStateStore.updateBotState(
+                    target = target,
+                    status = RobotRunStatus.RUNNING,
+                    step = WorkflowStep.WAIT_AND_SUIVRE,
+                    detail = (targetUsername?.let { "@$it — " } ?: "") + "$label (${attempt + 1}/3)"
+                )
+                if (attempt == 0) {
+                    RobotStateStore.addLog("$surfaceTag: clic $label" + (targetUsername?.let { " (@$it)" } ?: ""))
+                } else {
+                    RobotStateStore.addLog("$surfaceTag: manandrana indray $label (${attempt + 1}/3)")
+                }
+
+                val tapOk = tapSnapshot(
+                    activeBtn,
+                    preferNodeClickFirst = preferDom,
+                    pauseOnRepeatedFailure = false,
+                    allowAutoNodeFirst = allowAutoNode
+                )
+                if (tapOk) tappedAtLeastOnce = true
+                val waitAfter = if (attempt == 0) {
+                    currentConfig.followSettleDelayMs.coerceIn(700L, 1500L)
+                } else {
+                    850L
+                }
+                waitWithPauseSupport(session, waitAfter)
+                if (!session.isActive) return true
+
+                val checkPair = if (fromInstagramApp) findInstagramAppWindow() else findBrowserWindow(target)
+                if (checkPair != null) {
+                    val (checkRoot, checkBounds) = checkPair
+                    val afterNodes = collectSmartNodes(checkRoot, screenWidth, screenHeight, checkBounds)
+                    val stillShowing = AccessibilityNodeFinder.findInstagramFollowButton(afterNodes, screenWidth, screenHeight, checkBounds)
+                    val nowFollowing = AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(afterNodes, screenWidth, screenHeight, checkBounds)
+                    if (nowFollowing && stillShowing == null) {
+                        confirmedFollowed = true
+                        RobotStateStore.addLog("$surfaceTag: Suivre vita ✓" + (targetUsername?.let { " (@$it)" } ?: ""))
+                        break
+                    }
+                    if (stillShowing == null && tappedAtLeastOnce) {
+                        break
+                    }
+                } else {
+                    break
                 }
             }
 
-            finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
+            if (!confirmedFollowed && !tappedAtLeastOnce) {
+                RobotStateStore.addLog("$surfaceTag: tsy nahomby ny clic Suivre", isError = true)
+            }
+            finishInstagramVisit(
+                session = session,
+                screenWidth = screenWidth,
+                screenHeight = screenHeight,
+                fromInstagramApp = fromInstagramApp,
+                markVisited = confirmedFollowed || tappedAtLeastOnce
+            )
             return true
         }
 
@@ -1398,25 +1444,75 @@ class RobotAccessibilityService : AccessibilityService() {
             return false
         }
 
-        if (AccessibilityNodeFinder.isAlreadyLikedOnInstagram(nodes, screenHeight, winBounds)) {
+        val likeBtn = AccessibilityNodeFinder.findInstagramLikeButton(nodes, screenWidth, screenHeight, winBounds)
+        val alreadyLiked = AccessibilityNodeFinder.isAlreadyLikedOnInstagram(nodes, screenHeight, winBounds)
+        if (likeBtn == null && alreadyLiked) {
             RobotStateStore.addLog("$surfaceTag: efa adoré — retour direct")
             finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
             return true
         }
 
-        val likeBtn = AccessibilityNodeFinder.findInstagramLikeButton(nodes, screenWidth, screenHeight, winBounds)
         if (likeBtn != null) {
-            val clickedLabel = likeBtn.combinedLabel.ifBlank { "J'adore" }
-            RobotStateStore.updateBotState(
-                target = target,
-                status = RobotRunStatus.RUNNING,
-                step = WorkflowStep.WAIT_AND_SUIVRE,
-                detail = clickedLabel
-            )
-            RobotStateStore.addLog("$surfaceTag: clic $clickedLabel")
-            tapSnapshot(likeBtn)
-            waitWithPauseSupport(session, currentConfig.followSettleDelayMs.coerceIn(600L, 1400L))
-            finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
+            var confirmedLiked = false
+            var tappedLike = false
+            for (attempt in 0 until 2) {
+                val activePair = if (fromInstagramApp) findInstagramAppWindow() else findBrowserWindow(target)
+                val activeBtn = if (activePair != null) {
+                    val (curRoot, curBounds) = activePair
+                    val curNodes = collectSmartNodes(curRoot, screenWidth, screenHeight, curBounds)
+                    val curLike = AccessibilityNodeFinder.findInstagramLikeButton(curNodes, screenWidth, screenHeight, curBounds)
+                    val curAlready = AccessibilityNodeFinder.isAlreadyLikedOnInstagram(curNodes, screenHeight, curBounds)
+                    if (curLike == null && curAlready) {
+                        confirmedLiked = true
+                        RobotStateStore.addLog("$surfaceTag: voamarina efa adoré ✓")
+                        break
+                    }
+                    curLike ?: if (attempt == 0) likeBtn else break
+                } else {
+                    if (attempt == 0) likeBtn else break
+                }
+
+                val clickedLabel = activeBtn.combinedLabel.ifBlank { "J'adore" }
+                RobotStateStore.updateBotState(
+                    target = target,
+                    status = RobotRunStatus.RUNNING,
+                    step = WorkflowStep.WAIT_AND_SUIVRE,
+                    detail = if (attempt == 0) clickedLabel else "$clickedLabel (2/2)"
+                )
+                RobotStateStore.addLog(
+                    if (attempt == 0) "$surfaceTag: clic $clickedLabel"
+                    else "$surfaceTag: manandrana indray $clickedLabel (2/2)"
+                )
+                val ok = tapSnapshot(
+                    activeBtn,
+                    preferNodeClickFirst = (attempt == 1),
+                    allowAutoNodeFirst = (attempt == 0),
+                    pauseOnRepeatedFailure = false
+                )
+                if (ok) tappedLike = true
+                waitWithPauseSupport(session, currentConfig.followSettleDelayMs.coerceIn(600L, 1400L))
+                if (!session.isActive) return true
+
+                val checkPair = if (fromInstagramApp) findInstagramAppWindow() else findBrowserWindow(target)
+                if (checkPair != null) {
+                    val (checkRoot, checkBounds) = checkPair
+                    val afterNodes = collectSmartNodes(checkRoot, screenWidth, screenHeight, checkBounds)
+                    val stillShowing = AccessibilityNodeFinder.findInstagramLikeButton(afterNodes, screenWidth, screenHeight, checkBounds)
+                    val nowLiked = AccessibilityNodeFinder.isAlreadyLikedOnInstagram(afterNodes, screenHeight, checkBounds)
+                    if (nowLiked && stillShowing == null) {
+                        confirmedLiked = true
+                        RobotStateStore.addLog("$surfaceTag: J'adore vita ✓")
+                        break
+                    }
+                    if (stillShowing == null) break
+                } else {
+                    break
+                }
+            }
+            if (!confirmedLiked && !tappedLike) {
+                RobotStateStore.addLog("$surfaceTag: tsy nahomby ny clic J'adore", isError = true)
+            }
+            finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp, markVisited = confirmedLiked || tappedLike)
             return true
         }
 
@@ -1424,7 +1520,7 @@ class RobotAccessibilityService : AccessibilityService() {
         if (fallbackHeart != null) {
             val (pt, snap) = fallbackHeart
             RobotStateStore.addLog("$surfaceTag: clic cœur J'adore")
-            tapAtPointOrNode(pt.first, pt.second, snap?.node)
+            tapAtPointOrNode(pt.first, pt.second, snap?.node, explicitWindowBounds = winBounds)
             waitWithPauseSupport(session, 600L)
             finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
             return true
@@ -1456,9 +1552,10 @@ class RobotAccessibilityService : AccessibilityService() {
         session: BotSession,
         screenWidth: Int,
         screenHeight: Int,
-        fromInstagramApp: Boolean
+        fromInstagramApp: Boolean,
+        markVisited: Boolean = true
     ) {
-        session.hasVisitedInstagramForCurrentTask = true
+        session.hasVisitedInstagramForCurrentTask = markVisited
         session.instagramEnteredAtMs = 0L
         session.igProfileConfirmed = false
         session.igScrollAttempts = 0
@@ -1515,11 +1612,16 @@ class RobotAccessibilityService : AccessibilityService() {
             step = WorkflowStep.RETURN_TO_BROWSER,
             detail = "Retour ${target.shortLabel}…"
         )
-        if (currentConfig.returnToChromeMode == ReturnToChromeMode.RECENTS_SWITCH) {
+        val multiWindow = isMultiWindowMode()
+        // Never trigger GLOBAL_ACTION_RECENTS in multi-window mode — it collapses split-screen / covers other bots!
+        if (!multiWindow && currentConfig.returnToChromeMode == ReturnToChromeMode.RECENTS_SWITCH) {
             performGlobalAction(GLOBAL_ACTION_RECENTS)
             waitWithPauseSupport(session, 380L)
         }
-        launchBrowser(target)
+        // In multi-window mode, if Chrome's window is already visible on screen, do NOT steal focus by relaunching!
+        if (!multiWindow || findBrowserWindow(target) == null) {
+            launchBrowser(target)
+        }
         RobotStateStore.addLog("Tafaverina ${target.shortLabel} (avy App IG)")
         session.returnedToBrowserAtMs = System.currentTimeMillis()
         session.hasWaitedPostReturnVerifyDelay = false
@@ -1601,9 +1703,11 @@ class RobotAccessibilityService : AccessibilityService() {
     ): Boolean {
         val backBtn = AccessibilityNodeFinder.findBrowserToolbarBackButton(nodes, screenWidth, screenHeight, winBounds)
         if (backBtn != null) {
-            val clicked = tryClickNodeOrParent(backBtn.node)
-            if (clicked) return true
-            return dispatchHumanTap(backBtn.tapX, backBtn.tapY)
+            return tapSnapshot(backBtn, preferNodeClickFirst = true, pauseOnRepeatedFailure = false)
+        }
+        // In multi-window (2–4 windows), GLOBAL_ACTION_BACK hits the WRONG window — fall back to Tab Switcher instead!
+        if (isMultiWindowMode()) {
+            return false
         }
         return performGlobalAction(GLOBAL_ACTION_BACK)
     }
@@ -1726,7 +1830,8 @@ class RobotAccessibilityService : AccessibilityService() {
                 is VoiceActionRequest.OpenBrowser -> launchBrowser(request.target)
                 VoiceActionRequest.RefreshPage -> {
                     val nodes = AccessibilityNodeFinder.collectVisibleNodes(root)
-                    refreshPrSocial(chromeSession, nodes, wb.width(), wb.height(), true, wb)
+                    val activeSession = if (viaSession.isActive && !chromeSession.isActive) viaSession else chromeSession
+                    refreshPrSocial(activeSession, nodes, wb.width(), wb.height(), true, wb)
                 }
                 is VoiceActionRequest.TapByText -> {
                     val nodes = AccessibilityNodeFinder.collectVisibleNodes(root)
@@ -1767,7 +1872,9 @@ class RobotAccessibilityService : AccessibilityService() {
         snapshot: ScreenNodeSnapshot,
         preferNodeClickFirst: Boolean = false,
         pauseOnRepeatedFailure: Boolean = true,
-        enforceWindowBounds: Boolean = true
+        enforceWindowBounds: Boolean = true,
+        explicitWindowBounds: Rect? = null,
+        allowAutoNodeFirst: Boolean = true
     ): Boolean {
         return tapAtPointOrNode(
             rawX = snapshot.tapX,
@@ -1775,7 +1882,9 @@ class RobotAccessibilityService : AccessibilityService() {
             node = snapshot.node,
             preferNodeClickFirst = preferNodeClickFirst,
             pauseOnRepeatedFailure = pauseOnRepeatedFailure,
-            enforceWindowBounds = enforceWindowBounds
+            enforceWindowBounds = enforceWindowBounds,
+            explicitWindowBounds = explicitWindowBounds,
+            allowAutoNodeFirst = allowAutoNodeFirst
         )
     }
 
@@ -1785,41 +1894,53 @@ class RobotAccessibilityService : AccessibilityService() {
         node: AccessibilityNodeInfo?,
         preferNodeClickFirst: Boolean = false,
         pauseOnRepeatedFailure: Boolean = true,
-        enforceWindowBounds: Boolean = true
+        enforceWindowBounds: Boolean = true,
+        explicitWindowBounds: Rect? = null,
+        allowAutoNodeFirst: Boolean = true
     ): Boolean {
-        if (enforceWindowBounds) {
-            val wb = currentWindowBounds
-            if (wb != null && !wb.isEmpty) {
-                val safeRect = Rect(wb.left - 4, wb.top - 4, wb.right + 4, wb.bottom + 4)
-                if (!safeRect.contains(rawX, rawY)) {
-                    RobotStateStore.addLog("Tap voasakana (ivelan'ny fenêtre)", isError = true)
-                    return tryClickNodeOrParent(node)
-                }
+        // Resolve the node's OWN window bounds so 2–4 concurrent windows never leak bounds into each other!
+        val ownBounds: Rect? = explicitWindowBounds ?: node?.let { n ->
+            runCatching {
+                val r = Rect()
+                n.window?.getBoundsInScreen(r)
+                if (!r.isEmpty && r.width() > 50 && r.height() > 50) r else null
+            }.getOrNull()
+        }
+        if (enforceWindowBounds && ownBounds != null && !ownBounds.isEmpty) {
+            val safeRect = Rect(ownBounds.left - 4, ownBounds.top - 4, ownBounds.right + 4, ownBounds.bottom + 4)
+            if (!safeRect.contains(rawX, rawY)) {
+                RobotStateStore.addLog("Tap voasakana (ivelan'ny fenêtre)", isError = true)
+                return tryClickNodeOrParent(node)
             }
         }
-        val pad = (8 * resources.displayMetrics.density).toInt()
-        val overlayCovered = overlayManager?.getOverlayScreenBounds()?.let { r ->
-            Rect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad).contains(rawX, rawY)
-        } == true
 
+        // In multi-window (2–4 windows), ALWAYS prefer ACTION_CLICK first so unfocused windows click directly without stealing focus!
+        val tryNodeFirst = preferNodeClickFirst || (allowAutoNodeFirst && node != null && isMultiWindowMode())
         var succeeded = false
-        if (preferNodeClickFirst) {
+        if (tryNodeFirst) {
             succeeded = tryClickNodeOrParent(node)
         }
 
-        if (!succeeded && overlayCovered) {
-            overlayManager?.setTemporaryPassthrough(true)
-            try {
-                delay(70L)
-                succeeded = dispatchHumanTap(rawX, rawY)
-            } finally {
-                overlayManager?.setTemporaryPassthrough(false)
+        if (!succeeded) {
+            succeeded = gestureMutex.withLock {
+                val pad = (8 * resources.displayMetrics.density).toInt()
+                val overlayCovered = overlayManager?.getOverlayScreenBounds()?.let { r ->
+                    Rect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad).contains(rawX, rawY)
+                } == true
+                if (overlayCovered) {
+                    overlayManager?.setTemporaryPassthrough(true)
+                    try {
+                        delay(130L)
+                        val tapped = dispatchHumanTap(rawX, rawY)
+                        delay(60L)
+                        tapped
+                    } finally {
+                        overlayManager?.setTemporaryPassthrough(false)
+                    }
+                } else {
+                    dispatchHumanTap(rawX, rawY)
+                }
             }
-            if (!succeeded) {
-                succeeded = tryClickNodeOrParent(node)
-            }
-        } else if (!succeeded) {
-            succeeded = dispatchHumanTap(rawX, rawY)
             if (!succeeded) {
                 succeeded = tryClickNodeOrParent(node)
             }
@@ -1942,50 +2063,51 @@ class RobotAccessibilityService : AccessibilityService() {
             (x + 24f).toInt(),
             maxOf(startY, endY).toInt() + 16
         )
-        val overlayCovered = overlayManager?.getOverlayScreenBounds()?.let { Rect.intersects(it, swipeBand) } == true
-
-        if (overlayCovered) overlayManager?.setTemporaryPassthrough(true)
-        return try {
-            if (overlayCovered) delay(60L)
-            val path = Path().apply {
-                moveTo(x, startY)
-                lineTo(x, endY)
-            }
-            val gesture = GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
-                .build()
-            withTimeoutOrNull(durationMs + 1500L) {
-                suspendCoroutine<Boolean> { cont ->
-                    var resumed = false
-                    val ok = runCatching {
-                        dispatchGesture(
-                            gesture,
-                            object : GestureResultCallback() {
-                                override fun onCompleted(gestureDescription: GestureDescription?) {
-                                    if (!resumed) {
-                                        resumed = true
-                                        cont.resume(true)
-                                    }
-                                }
-
-                                override fun onCancelled(gestureDescription: GestureDescription?) {
-                                    if (!resumed) {
-                                        resumed = true
-                                        cont.resume(false)
-                                    }
-                                }
-                            },
-                            null
-                        )
-                    }.getOrDefault(false)
-                    if (!ok && !resumed) {
-                        resumed = true
-                        cont.resume(false)
-                    }
+        return gestureMutex.withLock {
+            val overlayCovered = overlayManager?.getOverlayScreenBounds()?.let { Rect.intersects(it, swipeBand) } == true
+            if (overlayCovered) overlayManager?.setTemporaryPassthrough(true)
+            try {
+                if (overlayCovered) delay(90L)
+                val path = Path().apply {
+                    moveTo(x, startY)
+                    lineTo(x, endY)
                 }
-            } ?: false
-        } finally {
-            if (overlayCovered) overlayManager?.setTemporaryPassthrough(false)
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+                    .build()
+                withTimeoutOrNull(durationMs + 1500L) {
+                    suspendCoroutine<Boolean> { cont ->
+                        var resumed = false
+                        val ok = runCatching {
+                            dispatchGesture(
+                                gesture,
+                                object : GestureResultCallback() {
+                                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                                        if (!resumed) {
+                                            resumed = true
+                                            cont.resume(true)
+                                        }
+                                    }
+
+                                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                                        if (!resumed) {
+                                            resumed = true
+                                            cont.resume(false)
+                                        }
+                                    }
+                                },
+                                null
+                            )
+                        }.getOrDefault(false)
+                        if (!ok && !resumed) {
+                            resumed = true
+                            cont.resume(false)
+                        }
+                    }
+                } ?: false
+            } finally {
+                if (overlayCovered) overlayManager?.setTemporaryPassthrough(false)
+            }
         }
     }
 
@@ -2030,26 +2152,44 @@ class RobotAccessibilityService : AccessibilityService() {
         }.getOrNull()
     }
 
+    private fun getVisibleAppWindows(): List<Triple<AccessibilityWindowInfo, AccessibilityNodeInfo, Rect>> {
+        val (realW, realH) = getRealScreenSize()
+        val screenRect = Rect(0, 0, realW, realH)
+        return runCatching {
+            windows.orEmpty().mapNotNull { win ->
+                if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@mapNotNull null
+                val root = win.root ?: return@mapNotNull null
+                if (root.childCount <= 0) return@mapNotNull null
+                val rect = Rect()
+                val ok = runCatching { win.getBoundsInScreen(rect) }.isSuccess
+                val valid = if (ok && !rect.isEmpty) rect else screenRect
+                if (valid.width() < 140 || valid.height() < 140 || !Rect.intersects(valid, screenRect)) {
+                    return@mapNotNull null
+                }
+                Triple(win, root, valid)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun isMultiWindowMode(): Boolean {
+        return (chromeSession.isActive && viaSession.isActive) || getVisibleAppWindows().size >= 2
+    }
+
     private fun findBrowserWindow(target: BotTarget): Pair<AccessibilityNodeInfo, Rect>? {
         val (realW, realH) = getRealScreenSize()
         val fallbackRect = Rect(0, 0, realW, realH)
         val matcher: (String) -> Boolean = if (target == BotTarget.CHROME) ::isChromePackage else ::isViaPackage
-        val matchingWin = runCatching {
-            windows.orEmpty().firstOrNull { win ->
-                val winRoot = win.root ?: return@firstOrNull false
-                val pkg = winRoot.packageName?.toString().orEmpty()
-                win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                    winRoot.childCount > 0 &&
-                    matcher(pkg)
-            }
-        }.getOrNull()
+        val matching = getVisibleAppWindows()
+            .filter { (_, root, _) -> matcher(root.packageName?.toString().orEmpty()) }
+            .sortedWith(
+                compareByDescending<Triple<AccessibilityWindowInfo, AccessibilityNodeInfo, Rect>> {
+                    it.first.isFocused || it.first.isActive
+                }.thenByDescending { it.third.width().toLong() * it.third.height().toLong() }
+            )
+            .firstOrNull()
 
-        if (matchingWin != null) {
-            val root = matchingWin.root ?: return null
-            val rect = Rect()
-            val ok = runCatching { matchingWin.getBoundsInScreen(rect) }.isSuccess
-            val validRect = if (ok && !rect.isEmpty && rect.width() > 80 && rect.height() > 80) rect else fallbackRect
-            return root to validRect
+        if (matching != null) {
+            return matching.second to matching.third
         }
 
         val active = runCatching { rootInActiveWindow }.getOrNull() ?: return null
@@ -2066,26 +2206,19 @@ class RobotAccessibilityService : AccessibilityService() {
     private fun findInstagramAppWindow(): Pair<AccessibilityNodeInfo, Rect>? {
         val (realW, realH) = getRealScreenSize()
         val fallbackRect = Rect(0, 0, realW, realH)
-        val appWindows = runCatching {
-            windows.orEmpty().filter { win ->
-                val winRoot = win.root ?: return@filter false
-                val pkg = winRoot.packageName?.toString().orEmpty()
-                win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                    winRoot.childCount > 0 &&
-                    isInstagramAppPackage(pkg)
-            }
-        }.getOrDefault(emptyList())
+        val matching = getVisibleAppWindows()
+            .filter { (_, root, _) -> isInstagramAppPackage(root.packageName?.toString().orEmpty()) }
+            .sortedWith(
+                compareByDescending<Triple<AccessibilityWindowInfo, AccessibilityNodeInfo, Rect>> {
+                    it.second.packageName?.toString() == "com.instagram.lite"
+                }.thenByDescending {
+                    it.first.isFocused || it.first.isActive
+                }.thenByDescending { it.third.width().toLong() * it.third.height().toLong() }
+            )
+            .firstOrNull()
 
-        val preferred = appWindows.firstOrNull {
-            it.root?.packageName?.toString() == "com.instagram.lite"
-        } ?: appWindows.firstOrNull()
-
-        if (preferred != null) {
-            val root = preferred.root ?: return null
-            val rect = Rect()
-            val ok = runCatching { preferred.getBoundsInScreen(rect) }.isSuccess
-            val validRect = if (ok && !rect.isEmpty && rect.width() > 80 && rect.height() > 80) rect else fallbackRect
-            return root to validRect
+        if (matching != null) {
+            return matching.second to matching.third
         }
 
         val active = runCatching { rootInActiveWindow }.getOrNull() ?: return null

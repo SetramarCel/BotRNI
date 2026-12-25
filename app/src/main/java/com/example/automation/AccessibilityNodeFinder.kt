@@ -33,10 +33,15 @@ object AccessibilityNodeFinder {
     private const val MAX_NODES = 3000
 
     private val whitespaceRegex = Regex("\\s+")
+    private val invisibleCharsRegex = Regex("[\\u200B-\\u200F\\u2060\\uFEFF]")
 
     private fun norm(s: String): String =
-        s.replace('’', '\'')
+        s.replace(invisibleCharsRegex, "")
+            .replace('’', '\'')
             .replace('‘', '\'')
+            .replace('\u02BC', '\'')
+            .replace('`', '\'')
+            .replace('´', '\'')
             .replace('\u00A0', ' ')
             .replace(whitespaceRegex, " ")
             .trim()
@@ -1427,8 +1432,45 @@ object AccessibilityNodeFinder {
     }
 
     private fun stripFollowDecorations(raw: String): String {
-        return norm(raw).lowercase()
-            .trimEnd(' ', '▾', '▼', '⌄', '›', '>', '»', '•', '.', ':', '!', '·')
+        return norm(raw)
+            .lowercase()
+            .trim(' ', '+', '✓', '✔', '▾', '▼', '⌄', '›', '>', '»', '•', '.', ',', ':', '!', '·', '—', '–', '-')
+            .replace(whitespaceRegex, " ")
+            .trim()
+    }
+
+    private fun isProfileStatsCounterLabel(raw: String): Boolean {
+        val v = stripFollowDecorations(raw)
+        return v.contains("abonnés") ||
+            v.contains("abonnes") ||
+            v.contains("abonnements") ||
+            v.contains("followers") ||
+            v.contains("publications") ||
+            v.contains("posts") ||
+            v.contains("suivi par") ||
+            v.contains("followed by") ||
+            v.contains("suivi(e)s") ||
+            v == "suivis"
+    }
+
+    private fun isOnStatsHeaderRow(
+        snap: ScreenNodeSnapshot,
+        nodes: List<ScreenNodeSnapshot>,
+        windowHeight: Int
+    ): Boolean {
+        val rowTolerance = (windowHeight * 0.055f).toInt().coerceAtLeast(18)
+        return nodes.any { other ->
+            if (other === snap) return@any false
+            if (kotlin.math.abs(other.bounds.centerY() - snap.bounds.centerY()) > rowTolerance) {
+                return@any false
+            }
+            val l = stripFollowDecorations(other.combinedLabel)
+            l == "followers" || l == "posts" || l == "publications" ||
+                l == "abonnés" || l == "abonnes" ||
+                l.endsWith(" followers") || l.endsWith(" posts") ||
+                l.endsWith(" abonnés") || l.endsWith(" abonnes") ||
+                l.endsWith(" publications")
+        }
     }
 
     fun findInstagramFollowButton(
@@ -1438,49 +1480,58 @@ object AccessibilityNodeFinder {
         windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
         val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
-        val minTop = wb.top + (wb.height() * 0.05f).toInt()
+        val minTop = wb.top + (wb.height() * 0.03f).toInt()
         val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight, wb)
-        val maxBottom = minOf(wb.top + (wb.height() * 0.94f).toInt(), suggestionTop)
+        val maxBottom = minOf(wb.top + (wb.height() * 0.95f).toInt(), suggestionTop)
         val messageBtn = findProfileMessageButton(nodes, screenHeight, wb)
+
+        fun matchesExactFollow(v: String): Int? = when (v) {
+            "suivre", "suivre en retour" -> 0
+            "follow", "follow back" -> 1
+            "s'abonner", "sabonner", "s'abonne", "sabonne",
+            "s'abonner en retour", "sabonner en retour",
+            "s'abonne en retour", "sabonne en retour",
+            "seguir", "seguir de volta" -> 2
+            else -> null
+        }
+
+        fun matchesPrefixFollow(v: String, maxLen: Int): Boolean {
+            if (v.length > maxLen) return false
+            if (v.contains("suivez") || v.contains("par ") || v.contains("by ")) return false
+            return v.startsWith("suivre ") ||
+                v.startsWith("s'abonner ") ||
+                v.startsWith("sabonner ") ||
+                v.startsWith("s'abonne ") ||
+                v.startsWith("sabonne ") ||
+                v.startsWith("follow ") ||
+                v.startsWith("seguir ")
+        }
 
         fun baseFollowRank(snap: ScreenNodeSnapshot): Int? {
             val t = stripFollowDecorations(snap.text)
             val d = stripFollowDecorations(snap.contentDesc)
             val l = stripFollowDecorations(snap.combinedLabel)
-            if (l.contains("abonnés") || l.contains("abonnes") ||
-                l.contains("followers") || l.contains("following") ||
-                l.contains("publications") || l.contains("abonnements")
-            ) {
-                return null
-            }
+            if (t.isEmpty() && d.isEmpty() && l.isEmpty()) return null
+            if (isProfileStatsCounterLabel(l) || l.contains("following")) return null
+            if (l.contains("abonné à") || l.contains("abonne à") || l.contains("abonne a")) return null
 
-            val exactSuivre = t == "suivre" || t == "suivre en retour" ||
-                d == "suivre" || d == "suivre en retour" ||
-                l == "suivre" || l == "suivre en retour"
-            val exactFollow = t == "follow" || t == "follow back" ||
-                d == "follow" || d == "follow back" ||
-                l == "follow" || l == "follow back"
-            val exactSabonner = t == "s'abonner" || t == "sabonner" || t == "s'abonner en retour" ||
-                d == "s'abonner" || d == "sabonner" || d == "s'abonner en retour" ||
-                l == "s'abonner" || l == "sabonner" || l == "s'abonner en retour" ||
-                t == "seguir" || d == "seguir" || t == "seguir de volta" || d == "seguir de volta"
-            val descFollow = (d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par ")) ||
-                (d.startsWith("s'abonner ") && !d.contains("abonnés") && !d.contains("abonnes")) ||
-                (d.startsWith("sabonner ") && !d.contains("abonnés") && !d.contains("abonnes")) ||
-                (d.startsWith("follow ") && !d.contains("by ") && !d.contains("followers")) ||
-                (t.startsWith("suivre ") && t.length <= 28 && !t.contains("suivez") && !t.contains("par ")) ||
-                (t.startsWith("s'abonner ") && t.length <= 28 && !t.contains("abonnés"))
+            val exactRank = listOfNotNull(
+                matchesExactFollow(t),
+                matchesExactFollow(d),
+                matchesExactFollow(l)
+            ).minOrNull()
+            val prefixFollow = matchesPrefixFollow(d, 48) ||
+                matchesPrefixFollow(t, 32) ||
+                matchesPrefixFollow(l, 42)
 
             val rank = when {
-                exactSuivre -> 0
-                exactFollow -> 1
-                exactSabonner -> 2
-                descFollow -> 3
+                exactRank != null -> exactRank
+                prefixFollow -> 3
                 else -> return null
             }
 
             if (snap.bounds.centerY() < minTop || snap.bounds.centerY() > maxBottom) return null
-            if (snap.bounds.width() <= 18 || snap.bounds.height() <= 14) return null
+            if (snap.bounds.width() < 16 || snap.bounds.height() < 12) return null
             if (snap.bounds.height() > (wb.height() * 0.22f).toInt()) return null
             return rank
         }
@@ -1509,8 +1560,8 @@ object AccessibilityNodeFinder {
         // Second pass fallback: accept the topmost main profile Follow button above Suggestions
         // (guards against stray "Message" nav tabs or wrapped Desktop/split-screen buttons!)
         val safePositionMatches = allMatches.filter { (snap, _) ->
-            snap.bounds.centerX() <= wb.left + (wb.width() * 0.88f) ||
-                snap.bounds.width() >= (wb.width() * 0.22f)
+            snap.bounds.centerX() <= wb.left + (wb.width() * 0.90f) ||
+                snap.bounds.width() >= (wb.width() * 0.20f)
         }.ifEmpty { allMatches }
 
         return safePositionMatches
@@ -1532,30 +1583,56 @@ object AccessibilityNodeFinder {
         windowBounds: Rect? = null
     ): Boolean {
         val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
-        val minTop = wb.top + (wb.height() * 0.05f).toInt()
+        val minTop = wb.top + (wb.height() * 0.03f).toInt()
         val suggestionTop = findSuggestionsBoundaryTop(nodes, screenHeight, wb)
-        val maxBottom = minOf(wb.top + (wb.height() * 0.94f).toInt(), suggestionTop)
+        val maxBottom = minOf(wb.top + (wb.height() * 0.95f).toInt(), suggestionTop)
         val messageBtn = findProfileMessageButton(nodes, screenHeight, wb)
 
         fun isFollowingToken(s: String): Boolean {
             val v = stripFollowDecorations(s)
-            if (v.isEmpty() || v.length > 26) return false
-            return v == "suivi(e)" || v == "suivi" || v == "suivie" ||
+            if (v.isEmpty() || v.length > 34) return false
+            // Never treat stat counters ("Following 123", "Abonnés", "Suivi par ...") as already-followed buttons
+            if (v.any { it.isDigit() } || isProfileStatsCounterLabel(v)) return false
+            val exact = v == "suivi(e)" || v == "suivi" || v == "suivie" ||
                 v == "abonné(e)" || v == "abonne(e)" ||
-                v == "abonné" || v == "abonne" || v == "abonnée" ||
-                v == "demandé(e)" || v == "demandé" || v == "demande" ||
+                v == "abonné" || v == "abonne" || v == "abonnée" || v == "abonnee" ||
+                v == "demandé(e)" || v == "demande(e)" ||
+                v == "demandé" || v == "demande" || v == "demandée" || v == "demandee" ||
                 v == "following" || v == "requested" ||
-                v == "siguiendo" || v == "seguindo" ||
-                v.startsWith("suivi(e) ") || v.startsWith("abonné(e) ") ||
-                v.startsWith("following ")
+                v == "siguiendo" || v == "seguindo"
+            if (exact) return true
+
+            val prefixes = listOf(
+                "suivi(e) ", "abonné(e) ", "abonne(e) ",
+                "demandé(e) ", "demande(e) ", "following "
+            )
+            val matchedPrefix = prefixes.firstOrNull { v.startsWith(it) } ?: return false
+            val rest = v.removePrefix(matchedPrefix).trim()
+            return rest.startsWith("@") ||
+                rest == "menu" || rest == "options" ||
+                rest == "bouton" || rest == "button" ||
+                rest == "le compte" || rest == "ce compte" ||
+                rest == "this account" || rest == "ouvrir le menu"
         }
 
         val matches = nodes.filter { snap ->
-            val matched = isFollowingToken(snap.text) || isFollowingToken(snap.contentDesc) || isFollowingToken(snap.combinedLabel)
-            matched &&
-                snap.bounds.centerY() >= minTop &&
-                snap.bounds.centerY() <= maxBottom &&
-                snap.bounds.height() <= (wb.height() * 0.22f).toInt()
+            if (snap.bounds.centerY() < minTop || snap.bounds.centerY() > maxBottom) return@filter false
+            if (snap.bounds.width() < 18 || snap.bounds.height() < 12) return@filter false
+            if (snap.bounds.height() > (wb.height() * 0.22f).toInt()) return@filter false
+
+            val matched = isFollowingToken(snap.text) ||
+                isFollowingToken(snap.contentDesc) ||
+                isFollowingToken(snap.combinedLabel)
+            if (!matched) return@filter false
+
+            // Guard against English/mixed stat header row: "Posts | Followers | Following"
+            val normText = stripFollowDecorations(snap.combinedLabel)
+            if ((normText == "following" || normText == "abonnements" || normText == "suivis") &&
+                isOnStatsHeaderRow(snap, nodes, wb.height())
+            ) {
+                return@filter false
+            }
+            true
         }
         if (matches.isEmpty()) return false
 
@@ -1569,8 +1646,8 @@ object AccessibilityNodeFinder {
         }
 
         return matches.any { snap ->
-            snap.bounds.centerX() <= wb.left + (wb.width() * 0.88f) ||
-                snap.bounds.width() >= (wb.width() * 0.22f)
+            snap.bounds.centerX() <= wb.left + (wb.width() * 0.90f) ||
+                snap.bounds.width() >= (wb.width() * 0.20f)
         }
     }
 
@@ -1682,10 +1759,11 @@ object AccessibilityNodeFinder {
         }
         val hasAction = nodes.any { snap ->
             val l = stripFollowDecorations(snap.combinedLabel)
-            l == "suivre" || l == "suivre en retour" || l == "suivi(e)" || l == "suivi" ||
-                l == "s'abonner" || l == "sabonner" || l == "s'abonner en retour" ||
-                l == "abonné(e)" || l == "abonne(e)" || l == "abonné" || l == "abonne" ||
-                l == "demandé" || l == "demandé(e)" || l == "requested" ||
+            l == "suivre" || l == "suivre en retour" || l == "suivi(e)" || l == "suivi" || l == "suivie" ||
+                l == "s'abonner" || l == "sabonner" || l == "s'abonne" || l == "sabonne" ||
+                l == "s'abonner en retour" || l == "sabonner en retour" ||
+                l == "abonné(e)" || l == "abonne(e)" || l == "abonné" || l == "abonne" || l == "abonnée" || l == "abonnee" ||
+                l == "demandé" || l == "demande" || l == "demandé(e)" || l == "demande(e)" || l == "requested" ||
                 l == "follow" || l == "follow back" || l == "following" ||
                 l == "seguir" || l == "siguiendo" || l == "seguindo" ||
                 l == "j'adore" || l == "jadore" || l == "je n'adore plus" || l == "je nadore plus" ||
