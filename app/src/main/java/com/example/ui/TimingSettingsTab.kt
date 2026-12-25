@@ -16,9 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -26,6 +30,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -37,18 +42,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.BrokenLinkAction
-import com.example.data.BrowserProfileMode
 import com.example.data.ReturnToChromeMode
 import com.example.data.RobotConfig
 import com.example.ui.theme.EmberOrange
+import com.example.ui.theme.SignalGreen
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimingSettingsTab(
     config: RobotConfig,
-    onBrowserProfileModeChange: (BrowserProfileMode) -> Unit,
+    updateStatus: UpdateUiStatus,
     onMinDelayChange: (Long) -> Unit,
     onMaxDelayChange: (Long) -> Unit,
     onFollowSettleDelayChange: (Long) -> Unit,
@@ -59,6 +68,10 @@ fun TimingSettingsTab(
     onShowOverlayChange: (Boolean) -> Unit,
     onVoiceEnabledChange: (Boolean) -> Unit,
     onUserDisplayNameChange: (String) -> Unit,
+    onAutoUpdateChange: (Boolean) -> Unit,
+    onUpdateRepoChange: (String) -> Unit,
+    onCheckUpdateNow: () -> Unit,
+    onOpenUpdateUrl: (String) -> Unit,
     onTestVoice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -67,55 +80,117 @@ fun TimingSettingsTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Auto-Update (24h) Card
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.testTag("browser_mode_settings_card")
+                modifier = Modifier.testTag("auto_update_settings_card")
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Public,
-                            contentDescription = null,
-                            tint = EmberOrange,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = EmberOrange, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Mode Navigateur (Firefox + App IG)",
-                            style = MaterialTheme.typography.titleMedium
+                        Text("Mise à jour isan'andro (24h)", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Fanamarinana automatique isaky ny 24h", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Version ankehitriny : ${BuildConfig.VERSION_NAME} • Last check : ${formatTimestamp(config.lastUpdateCheckMs)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = config.autoUpdateCheckEnabled,
+                            onCheckedChange = onAutoUpdateChange,
+                            modifier = Modifier.testTag("toggle_auto_update")
                         )
                     }
-                    BrowserProfileMode.entries.forEach { mode ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    OutlinedTextField(
+                        value = config.updateRepoPath,
+                        onValueChange = onUpdateRepoChange,
+                        label = { Text("Dépôt GitHub (owner/repo)") },
+                        placeholder = { Text("SetramarCel/BotRNI") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("update_repo_input")
+                    )
+                    if (updateStatus.message.isNotBlank()) {
+                        Text(
+                            text = updateStatus.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (config.latestUpdateTag.isNotBlank()) SignalGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = onCheckUpdateNow,
+                            enabled = !updateStatus.isChecking,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("check_update_button")
                         ) {
-                            RadioButton(
-                                selected = config.browserProfileMode == mode,
-                                onClick = { onBrowserProfileModeChange(mode) },
-                                modifier = Modifier.testTag("browser_mode_${mode.name.lowercase()}")
-                            )
-                            Column(modifier = Modifier.padding(start = 6.dp)) {
-                                Text(mode.label, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    mode.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(if (updateStatus.isChecking) "Mitady…" else "Hizaha izao")
+                        }
+                        val linkToOpen = config.latestUpdateUrl.ifBlank {
+                            "https://github.com/${config.updateRepoPath.trim().ifBlank { "SetramarCel/BotRNI" }}/actions"
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenUpdateUrl(linkToOpen) },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Ouvrir GitHub", modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (config.latestUpdateTag.isNotBlank()) "Alaivo" else "GitHub")
                         }
                     }
                 }
             }
         }
+
+        // Combined Mode summary
+        item {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Public, contentDescription = null, tint = EmberOrange, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Fomba fiasany mitambatra", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(
+                        text = "• Chrome : pr.social ao amin'ny Chrome + Instagram APK (Lite / Instagram).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• Via Browser : pr.social sy Instagram Web ao anatiny Via iany (tsy mivoaka APK).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• Miandry 2s alohan'ny Vérifier, ary manohana Suivre / S'abonner / Follow + J'adore (ambony sy ambany).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Voice settings (R'Nirina Marcel)
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,
@@ -128,31 +203,19 @@ fun TimingSettingsTab(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.RecordVoiceOver,
-                            contentDescription = null,
-                            tint = EmberOrange,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = EmberOrange, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Feo Vocal & Baiko",
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                        Text("Feo Vocal & Baiko", style = MaterialTheme.typography.titleMedium)
                     }
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Feo fampidirana (averina isaky ny 3 min)", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Feo fampidirana (averina isaky ny 3 min)",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = "Annonce en français au démarrage puis toutes les 3 minutes : « [Nom] a créé cette application, et elle n'est pas à vendre. »",
+                                text = "« Tsy azo atao ny mivarotra anito apk ito fa manimba bot ny mizara azy »",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -163,24 +226,18 @@ fun TimingSettingsTab(
                             modifier = Modifier.testTag("toggle_voice_enabled")
                         )
                     }
-
                     OutlinedTextField(
                         value = config.userDisplayName,
                         onValueChange = onUserDisplayNameChange,
                         label = { Text("Anarana tononina (Nom vocal)") },
                         placeholder = { Text("R'Nirina Marcel") },
                         singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("user_display_name_input")
+                        modifier = Modifier.fillMaxWidth().testTag("user_display_name_input")
                     )
-
-                    FilledTonalButton(
+                    Button(
                         onClick = onTestVoice,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("test_voice_button")
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("test_voice_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmberOrange)
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
@@ -189,6 +246,8 @@ fun TimingSettingsTab(
                 }
             }
         }
+
+        // Delays & Loading
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,
@@ -199,51 +258,40 @@ fun TimingSettingsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Rythme humain & Chargements",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Le robot choisit un délai aléatoire entre Min et Max avant chaque clic, et attend la fin des chargements.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
+                    Text("Rythme & Chargements", style = MaterialTheme.typography.titleMedium)
                     SliderRow(
-                        title = "Délai humain minimum",
+                        title = "Délai minimum",
                         valueLabel = formatMs(config.minHumanDelayMs),
                         value = config.minHumanDelayMs.toFloat(),
-                        range = 400f..3000f,
+                        range = 300f..3000f,
                         onValueChange = { onMinDelayChange((it / 100f).roundToInt() * 100L) }
                     )
-
                     SliderRow(
-                        title = "Délai humain maximum",
+                        title = "Délai maximum",
                         valueLabel = formatMs(config.maxHumanDelayMs),
                         value = config.maxHumanDelayMs.toFloat(),
                         range = (config.minHumanDelayMs + 200f)..4500f,
                         onValueChange = { onMaxDelayChange((it / 100f).roundToInt() * 100L) }
                     )
-
                     SliderRow(
-                        title = "Attente après clic « Suivre »",
+                        title = "Attente après Suivre / S'abonner",
                         valueLabel = formatMs(config.followSettleDelayMs),
                         value = config.followSettleDelayMs.toFloat(),
-                        range = 1000f..5000f,
+                        range = 800f..4500f,
                         onValueChange = { onFollowSettleDelayChange((it / 100f).roundToInt() * 100L) }
                     )
-
                     SliderRow(
-                        title = "Timeout max de chargement",
+                        title = "Timeout chargement max",
                         valueLabel = "${config.loadingTimeoutSeconds}s",
                         value = config.loadingTimeoutSeconds.toFloat(),
-                        range = 10f..45f,
+                        range = 10f..60f,
                         onValueChange = { onLoadingTimeoutChange(it.roundToInt()) }
                     )
                 }
             }
         }
 
+        // Task limit
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,
@@ -254,15 +302,7 @@ fun TimingSettingsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Limite de boucle par session",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Nombre de tâches avant arrêt automatique (ou Illimité jusqu'à Stop).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("Limite par bot / session", style = MaterialTheme.typography.titleMedium)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -284,6 +324,7 @@ fun TimingSettingsTab(
             }
         }
 
+        // Return Mode
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,
@@ -294,15 +335,10 @@ fun TimingSettingsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Retour d'App Instagram vers Firefox",
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    Text("Retour d'App Instagram vers Chrome", style = MaterialTheme.typography.titleMedium)
                     ReturnToChromeMode.entries.forEach { mode ->
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
@@ -311,11 +347,7 @@ fun TimingSettingsTab(
                             )
                             Column(modifier = Modifier.padding(start = 6.dp)) {
                                 Text(mode.label, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    mode.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text(mode.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -323,6 +355,7 @@ fun TimingSettingsTab(
             }
         }
 
+        // Broken link action
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,
@@ -333,15 +366,10 @@ fun TimingSettingsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Si un profil Instagram ne charge pas",
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    Text("Si un profil Instagram ne charge pas", style = MaterialTheme.typography.titleMedium)
                     BrokenLinkAction.entries.forEach { action ->
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
@@ -350,11 +378,7 @@ fun TimingSettingsTab(
                             )
                             Column(modifier = Modifier.padding(start = 6.dp)) {
                                 Text(action.label, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    action.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text(action.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -362,6 +386,7 @@ fun TimingSettingsTab(
             }
         }
 
+        // Floating overlay switch
         item {
             Card(
                 shape = MaterialTheme.shapes.medium,
@@ -369,19 +394,14 @@ fun TimingSettingsTab(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Panneau flottant unique (Chrome + Via)", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "Panneau flottant Démarrer / Stop",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = "Affiche le panneau flottant Démarrer, Pause et Stop par-dessus Firefox et l'application Instagram.",
+                            text = "Affiche un seul panneau flottant permettant de contrôler Chrome et Via séparément ou ensemble.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -414,25 +434,20 @@ private fun SliderRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                valueLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = EmberOrange
-            )
+            Text(valueLabel, style = MaterialTheme.typography.labelMedium, color = EmberOrange)
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
             valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = EmberOrange,
-                activeTrackColor = EmberOrange
-            )
+            colors = SliderDefaults.colors(thumbColor = EmberOrange, activeTrackColor = EmberOrange)
         )
     }
 }
 
-private fun formatMs(ms: Long): String {
-    val sec = ms / 1000.0
-    return String.format("%.1fs", sec)
+private fun formatMs(ms: Long): String = String.format(Locale.US, "%.1fs", ms / 1000.0)
+
+private fun formatTimestamp(ms: Long): String {
+    if (ms <= 0L) return "mbola tsy natao"
+    return SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(ms))
 }

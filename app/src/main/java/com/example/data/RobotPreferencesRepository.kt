@@ -29,18 +29,21 @@ class RobotPreferencesRepository(private val context: Context) {
         val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
         val USER_DISPLAY_NAME = stringPreferencesKey("user_display_name")
         val BROWSER_PROFILE_MODE = stringPreferencesKey("browser_profile_mode")
+        val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
+        val UPDATE_REPO_PATH = stringPreferencesKey("update_repo_path")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val LATEST_UPDATE_TAG = stringPreferencesKey("latest_update_tag")
+        val LATEST_UPDATE_URL = stringPreferencesKey("latest_update_url")
     }
 
     val configFlow: Flow<RobotConfig> = context.dataStore.data.map { prefs ->
-        val minDelay = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 500L
-        val maxDelay = (prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 1050L).coerceAtLeast(minDelay + 200L)
+        val minDelay = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 450L
+        val maxDelay = (prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 900L).coerceAtLeast(minDelay + 200L)
         RobotConfig(
-            browserProfileMode = prefs[Keys.BROWSER_PROFILE_MODE]?.let { name ->
-                runCatching { BrowserProfileMode.valueOf(name) }.getOrNull()
-            } ?: BrowserProfileMode.CHROME_AND_IG_LITE,
+            browserProfileMode = BrowserProfileMode.CHROME_AND_VIA,
             minHumanDelayMs = minDelay,
             maxHumanDelayMs = maxDelay,
-            followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 1800L,
+            followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 1600L,
             loadingTimeoutSeconds = prefs[Keys.LOADING_TIMEOUT_SEC] ?: 45,
             maxTasksPerRun = prefs[Keys.MAX_TASKS_PER_RUN] ?: 0,
             returnToChromeMode = prefs[Keys.RETURN_TO_CHROME_MODE]?.let { name ->
@@ -51,7 +54,12 @@ class RobotPreferencesRepository(private val context: Context) {
             } ?: BrokenLinkAction.CANCEL_AND_CONTINUE,
             showFloatingOverlay = prefs[Keys.SHOW_FLOATING_OVERLAY] ?: true,
             voiceEnabled = prefs[Keys.VOICE_ENABLED] ?: true,
-            userDisplayName = prefs[Keys.USER_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "R'Nirina Marcel"
+            userDisplayName = prefs[Keys.USER_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "R'Nirina Marcel",
+            autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: true,
+            updateRepoPath = prefs[Keys.UPDATE_REPO_PATH]?.takeIf { it.isNotBlank() } ?: "SetramarCel/BotRNI",
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            latestUpdateTag = prefs[Keys.LATEST_UPDATE_TAG].orEmpty(),
+            latestUpdateUrl = prefs[Keys.LATEST_UPDATE_URL].orEmpty()
         )
     }
 
@@ -62,12 +70,10 @@ class RobotPreferencesRepository(private val context: Context) {
     suspend fun updateConfig(transform: (RobotConfig) -> RobotConfig) {
         context.dataStore.edit { prefs ->
             val current = RobotConfig(
-                browserProfileMode = prefs[Keys.BROWSER_PROFILE_MODE]?.let {
-                    runCatching { BrowserProfileMode.valueOf(it) }.getOrNull()
-                } ?: BrowserProfileMode.CHROME_AND_IG_LITE,
-                minHumanDelayMs = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 500L,
-                maxHumanDelayMs = prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 1050L,
-                followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 1800L,
+                browserProfileMode = BrowserProfileMode.CHROME_AND_VIA,
+                minHumanDelayMs = prefs[Keys.MIN_HUMAN_DELAY_MS] ?: 450L,
+                maxHumanDelayMs = prefs[Keys.MAX_HUMAN_DELAY_MS] ?: 900L,
+                followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_DELAY_MS] ?: 1600L,
                 loadingTimeoutSeconds = prefs[Keys.LOADING_TIMEOUT_SEC] ?: 45,
                 maxTasksPerRun = prefs[Keys.MAX_TASKS_PER_RUN] ?: 0,
                 returnToChromeMode = prefs[Keys.RETURN_TO_CHROME_MODE]?.let {
@@ -78,7 +84,12 @@ class RobotPreferencesRepository(private val context: Context) {
                 } ?: BrokenLinkAction.CANCEL_AND_CONTINUE,
                 showFloatingOverlay = prefs[Keys.SHOW_FLOATING_OVERLAY] ?: true,
                 voiceEnabled = prefs[Keys.VOICE_ENABLED] ?: true,
-                userDisplayName = prefs[Keys.USER_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "R'Nirina Marcel"
+                userDisplayName = prefs[Keys.USER_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "R'Nirina Marcel",
+                autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: true,
+                updateRepoPath = prefs[Keys.UPDATE_REPO_PATH]?.takeIf { it.isNotBlank() } ?: "SetramarCel/BotRNI",
+                lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+                latestUpdateTag = prefs[Keys.LATEST_UPDATE_TAG].orEmpty(),
+                latestUpdateUrl = prefs[Keys.LATEST_UPDATE_URL].orEmpty()
             )
             val updated = transform(current)
             prefs[Keys.BROWSER_PROFILE_MODE] = updated.browserProfileMode.name
@@ -92,6 +103,11 @@ class RobotPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_FLOATING_OVERLAY] = updated.showFloatingOverlay
             prefs[Keys.VOICE_ENABLED] = updated.voiceEnabled
             prefs[Keys.USER_DISPLAY_NAME] = updated.userDisplayName.ifBlank { "R'Nirina Marcel" }
+            prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] = updated.autoUpdateCheckEnabled
+            prefs[Keys.UPDATE_REPO_PATH] = updated.updateRepoPath.trim().ifBlank { "SetramarCel/BotRNI" }
+            prefs[Keys.LAST_UPDATE_CHECK_MS] = updated.lastUpdateCheckMs
+            prefs[Keys.LATEST_UPDATE_TAG] = updated.latestUpdateTag
+            prefs[Keys.LATEST_UPDATE_URL] = updated.latestUpdateUrl
         }
     }
 

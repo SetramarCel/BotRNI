@@ -15,21 +15,57 @@ object VoiceCommandParser {
         val norm = normalize(cleaned)
 
         when {
-            matchesAny(norm, "demarrer", "start", "alefa", "mandehana", "reprendre", "tohizo", "commencer robot", "lance robot") -> {
+            matchesAny(norm, "alefa chrome", "start chrome", "demarrer chrome", "reprendre chrome", "tohizo chrome") -> {
                 return ParsedVoiceIntent.EngineCommand(
-                    RobotCommand.StartOrResume,
+                    RobotCommand.StartOrResume(BotTarget.CHROME),
+                    "Manomboka ny Chrome"
+                )
+            }
+            matchesAny(norm, "pause chrome", "mijanona chrome") -> {
+                return ParsedVoiceIntent.EngineCommand(
+                    RobotCommand.Pause(BotTarget.CHROME),
+                    "Mijanona kely ny Chrome"
+                )
+            }
+            matchesAny(norm, "stop chrome", "ajanony chrome", "arreter chrome") -> {
+                return ParsedVoiceIntent.EngineCommand(
+                    RobotCommand.Stop(BotTarget.CHROME),
+                    "Najanona ny Chrome"
+                )
+            }
+            matchesAny(norm, "alefa via", "start via", "demarrer via", "reprendre via", "tohizo via") -> {
+                return ParsedVoiceIntent.EngineCommand(
+                    RobotCommand.StartOrResume(BotTarget.VIA),
+                    "Manomboka ny Via"
+                )
+            }
+            matchesAny(norm, "pause via", "mijanona via") -> {
+                return ParsedVoiceIntent.EngineCommand(
+                    RobotCommand.Pause(BotTarget.VIA),
+                    "Mijanona kely ny Via"
+                )
+            }
+            matchesAny(norm, "stop via", "ajanony via", "arreter via") -> {
+                return ParsedVoiceIntent.EngineCommand(
+                    RobotCommand.Stop(BotTarget.VIA),
+                    "Najanona ny Via"
+                )
+            }
+            matchesAny(norm, "demarrer", "start", "alefa", "alefa daholo", "mandehana", "reprendre", "tohizo", "commencer robot", "lance robot") -> {
+                return ParsedVoiceIntent.EngineCommand(
+                    RobotCommand.StartAll,
                     "Manomboka ny robot"
                 )
             }
-            matchesAny(norm, "pause", "mijanona", "mijanona kely", "atsofony") -> {
+            matchesAny(norm, "pause", "mijanona", "mijanona kely", "pause daholo", "atsofony") -> {
                 return ParsedVoiceIntent.EngineCommand(
-                    RobotCommand.Pause,
+                    RobotCommand.PauseAll,
                     "Mijanona kely ny robot"
                 )
             }
-            matchesAny(norm, "stop", "ajanony", "ajanona", "tapaho", "janony", "arreter", "arrete") -> {
+            matchesAny(norm, "stop", "ajanony", "ajanona", "stop daholo", "tapaho", "janony", "arreter", "arrete") -> {
                 return ParsedVoiceIntent.EngineCommand(
-                    RobotCommand.Stop,
+                    RobotCommand.StopAll,
                     "Najanona ny robot"
                 )
             }
@@ -51,10 +87,16 @@ object VoiceCommandParser {
                     "Manavao (actualiser) ny pejy"
                 )
             }
-            matchesAny(norm, "ouvrir firefox", "sokafy firefox", "firefox", "forefox", "pr social", "makany firefox") -> {
+            matchesAny(norm, "ouvrir chrome", "sokafy chrome", "chrome", "makany chrome") -> {
                 return ParsedVoiceIntent.ActionRequest(
-                    VoiceActionRequest.OpenChrome,
-                    "Manokatra Firefox"
+                    VoiceActionRequest.OpenBrowser(BotTarget.CHROME),
+                    "Manokatra Chrome"
+                )
+            }
+            matchesAny(norm, "ouvrir via", "sokafy via", "via", "via browser", "makany via") -> {
+                return ParsedVoiceIntent.ActionRequest(
+                    VoiceActionRequest.OpenBrowser(BotTarget.VIA),
+                    "Manokatra Via Browser"
                 )
             }
         }

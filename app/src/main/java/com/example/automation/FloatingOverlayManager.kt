@@ -23,25 +23,26 @@ class FloatingOverlayManager(
     private val context: Context,
     private val windowManager: WindowManager
 ) {
+    private class BotRowRefs(
+        val rowContainer: LinearLayout,
+        val dot: View,
+        val counter: TextView,
+        val status: TextView,
+        val playPauseBtn: TextView,
+        val stopBtn: TextView,
+        val accentHex: String
+    )
+
     private var rootView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isCollapsed = false
 
-    private var statusDot: View? = null
-    private var statusText: TextView? = null
-    private var counterText: TextView? = null
-    private var controlsRow: LinearLayout? = null
     private var collapseButton: TextView? = null
-
-    private var startButton: TextView? = null
-    private var pauseButton: TextView? = null
-    private var stopButton: TextView? = null
+    private var headerCountersText: TextView? = null
     private var micButton: TextView? = null
-
-    private val accentHex = "#F97316"
-    private val accentSoftBgHex = "#2BF97316"
-    private val accentBorderHex = "#88F97316"
-    private val accentTextHex = "#FDBA74"
+    private var chromeRow: BotRowRefs? = null
+    private var viaRow: BotRowRefs? = null
+    private var allRow: LinearLayout? = null
 
     private fun dp(value: Int): Int {
         return (value * context.resources.displayMetrics.density).toInt()
@@ -55,145 +56,133 @@ class FloatingOverlayManager(
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(9), dp(6), dp(9), dp(6))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E6161B22"))
+                setColor(Color.parseColor("#EC131820"))
                 cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.parseColor(accentBorderHex))
+                setStroke(dp(1), Color.parseColor("#66FF6B2C"))
             }
             elevation = dp(8).toFloat()
         }
 
+        // Single Header: Drag + Title + Counters (when collapsed) + Mic + Collapse
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val dot = View(context).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#9AA5B8"))
-            }
-        }
-        statusDot = dot
-        headerRow.addView(dot, LinearLayout.LayoutParams(dp(9), dp(9)).apply {
-            marginEnd = dp(6)
-        })
-
         val title = TextView(context).apply {
-            text = "PR.social Firefox"
+            text = "PR.social"
             setTextColor(Color.parseColor("#F3F6FC"))
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, dp(6), 0)
+            isSingleLine = true
+            setPadding(dp(2), 0, dp(6), 0)
+            setOnClickListener { openAppDashboard() }
         }
-        headerRow.addView(title, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+        headerRow.addView(title)
 
-        val counter = TextView(context).apply {
-            text = "0 ✓"
-            setTextColor(Color.parseColor(accentTextHex))
+        val compactCounters = TextView(context).apply {
+            text = "0•0"
+            setTextColor(Color.parseColor("#FDBA74"))
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
-            setPadding(dp(6), dp(1), dp(6), dp(1))
+            visibility = View.GONE
+            setPadding(dp(5), dp(1), dp(5), dp(1))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor(accentSoftBgHex))
+                setColor(Color.parseColor("#2BFF6B2C"))
                 cornerRadius = dp(8).toFloat()
             }
         }
-        counterText = counter
-        headerRow.addView(counter, LinearLayout.LayoutParams(
+        headerCountersText = compactCounters
+        headerRow.addView(compactCounters, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            marginEnd = dp(4)
-        })
+        ).apply { marginEnd = dp(4) })
+
+        val spacer = View(context)
+        headerRow.addView(spacer, LinearLayout.LayoutParams(0, dp(1), 1f))
+
+        val btnMic = createSmallButton("🎙", "#EA580C", "#FFFFFF", minW = 30, minH = 26).apply {
+            setOnClickListener { openVoiceCommandModal() }
+        }
+        micButton = btnMic
+        headerRow.addView(btnMic, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(26)
+        ).apply { marginEnd = dp(4) })
 
         val collapse = TextView(context).apply {
             text = "—"
-            setTextColor(Color.parseColor("#9AA5B8"))
+            setTextColor(Color.parseColor("#CBD5E1"))
             textSize = 13f
             gravity = Gravity.CENTER
             minWidth = dp(28)
-            minHeight = dp(28)
+            minHeight = dp(26)
             setOnClickListener { toggleCollapsed() }
         }
         collapseButton = collapse
         headerRow.addView(collapse)
 
-        container.addView(headerRow)
+        container.addView(headerRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
-        val status = TextView(context).apply {
-            text = "Prêt"
-            setTextColor(Color.parseColor("#9AA5B8"))
-            textSize = 10.5f
-            maxLines = 1
-            maxWidth = dp(210)
-            setPadding(0, dp(2), 0, dp(5))
-            setOnClickListener { openAppDashboard() }
-        }
-        statusText = status
-        container.addView(status)
+        // Row 1: Chrome (+ App IG)
+        val cRow = buildBotRow(
+            target = BotTarget.CHROME,
+            label = "Chrome",
+            accentHex = "#3B82F6",
+            softBgHex = "#243B82F6"
+        )
+        chromeRow = cRow
+        container.addView(cRow.rowContainer, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(5) })
 
-        val btnRow = LinearLayout(context).apply {
+        // Row 2: Via (IG Web)
+        val vRow = buildBotRow(
+            target = BotTarget.VIA,
+            label = "Via",
+            accentHex = "#10B981",
+            softBgHex = "#2410B981"
+        )
+        viaRow = vRow
+        container.addView(vRow.rowContainer, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) })
+
+        // Quick row for starting or stopping both together
+        val quickRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        controlsRow = btnRow
-
-        val btnStart = createActionButton("▶ Start", accentHex, "#FFFFFF").apply {
-            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.StartOrResume) }
+        val btnAllStart = createSmallButton("▶ Les 2", "#FF6B2C", "#FFFFFF", minW = 58, minH = 26).apply {
+            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.StartAll) }
         }
-        startButton = btnStart
-
-        val btnPause = createActionButton("⏸ Pause", "#F59E0B", "#1A1200").apply {
-            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.Pause) }
+        val btnAllStop = createSmallButton("■ Stop tout", "#374151", "#F8FAFC", minW = 68, minH = 26).apply {
+            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.StopAll) }
         }
-        pauseButton = btnPause
-
-        val btnStop = createActionButton("■", "#EF4444", "#FFFFFF").apply {
-            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.Stop) }
-        }
-        stopButton = btnStop
-
-        val btnMic = createActionButton("🎙", "#EA580C", "#FFFFFF").apply {
-            setOnClickListener { openVoiceCommandModal() }
-        }
-        micButton = btnMic
-
-        btnRow.addView(btnStart, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(34)
-        ).apply { marginEnd = dp(5) })
-
-        btnRow.addView(btnPause, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(34)
-        ).apply { marginEnd = dp(5) })
-
-        btnRow.addView(btnStop, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(34)
-        ).apply { marginEnd = dp(5) })
-
-        btnRow.addView(btnMic, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(34)
-        ))
-
-        container.addView(btnRow)
+        quickRow.addView(btnAllStart, LinearLayout.LayoutParams(0, dp(26), 1f).apply { marginEnd = dp(4) })
+        quickRow.addView(btnAllStop, LinearLayout.LayoutParams(0, dp(26), 1f))
+        allRow = quickRow
+        container.addView(quickRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(5) })
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(236),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(10)
+            x = dp(8)
             y = dp(64)
         }
 
@@ -206,27 +195,134 @@ class FloatingOverlayManager(
             windowManager.addView(container, params)
         }
 
-        renderState(
-            status = RobotStateStore.runStatus.value,
-            detail = RobotStateStore.statusDetail.value,
-            completed = RobotStateStore.sessionCompletedCount.value
+        renderBoth(
+            chrome = RobotStateStore.chromeState.value,
+            via = RobotStateStore.viaState.value
         )
     }
 
-    private fun createActionButton(label: String, bgHex: String, textHex: String): TextView {
-        return TextView(context).apply {
+    private fun buildBotRow(
+        target: BotTarget,
+        label: String,
+        accentHex: String,
+        softBgHex: String
+    ): BotRowRefs {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1AFFFFFF"))
+                cornerRadius = dp(10).toFloat()
+            }
+        }
+
+        val dot = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#9AA5B8"))
+            }
+        }
+        row.addView(dot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(5) })
+
+        val infoCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setOnClickListener { openAppDashboard() }
+        }
+        val topInfo = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val nameTv = TextView(context).apply {
             text = label
-            setTextColor(Color.parseColor(textHex))
+            setTextColor(Color.parseColor("#F3F6FC"))
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             isSingleLine = true
+            setPadding(0, 0, dp(4), 0)
+        }
+        val counterTv = TextView(context).apply {
+            text = "0✓"
+            setTextColor(Color.parseColor(accentHex))
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            isSingleLine = true
+            setPadding(dp(4), 0, dp(4), 0)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(softBgHex))
+                cornerRadius = dp(6).toFloat()
+            }
+        }
+        topInfo.addView(nameTv)
+        topInfo.addView(counterTv)
+
+        val statusTv = TextView(context).apply {
+            text = "Prêt"
+            setTextColor(Color.parseColor("#9AA5B8"))
+            textSize = 9.5f
+            isSingleLine = true
+            maxLines = 1
+        }
+        infoCol.addView(topInfo)
+        infoCol.addView(statusTv)
+        row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(4)
+        })
+
+        val playPauseBtn = createSmallButton("▶", accentHex, "#FFFFFF", minW = 32, minH = 28).apply {
+            setOnClickListener {
+                val cur = RobotStateStore.stateOf(target).runStatus
+                val isRunning = cur == RobotRunStatus.RUNNING || cur == RobotRunStatus.WAITING_LOADING
+                RobotStateStore.sendCommand(
+                    if (isRunning) RobotCommand.Pause(target) else RobotCommand.StartOrResume(target)
+                )
+            }
+        }
+        val stopBtn = createSmallButton("■", "#EF4444", "#FFFFFF", minW = 28, minH = 28).apply {
+            setOnClickListener { RobotStateStore.sendCommand(RobotCommand.Stop(target)) }
+        }
+
+        row.addView(playPauseBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(28)
+        ).apply { marginEnd = dp(4) })
+
+        row.addView(stopBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(28)
+        ))
+
+        return BotRowRefs(
+            rowContainer = row,
+            dot = dot,
+            counter = counterTv,
+            status = statusTv,
+            playPauseBtn = playPauseBtn,
+            stopBtn = stopBtn,
+            accentHex = accentHex
+        )
+    }
+
+    private fun createSmallButton(
+        label: String,
+        bgHex: String,
+        textHex: String,
+        minW: Int,
+        minH: Int
+    ): TextView {
+        return TextView(context).apply {
+            text = label
+            setTextColor(Color.parseColor(textHex))
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            isSingleLine = true
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(2), dp(8), dp(2))
-            minHeight = dp(34)
-            minWidth = dp(34)
+            setPadding(dp(7), 0, dp(7), 0)
+            minWidth = dp(minW)
+            minHeight = dp(minH)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(bgHex))
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(8).toFloat()
             }
         }
     }
@@ -279,12 +375,19 @@ class FloatingOverlayManager(
 
     private fun toggleCollapsed() {
         isCollapsed = !isCollapsed
-        statusText?.visibility = if (isCollapsed) View.GONE else View.VISIBLE
+        val vis = if (isCollapsed) View.GONE else View.VISIBLE
+        chromeRow?.rowContainer?.visibility = vis
+        viaRow?.rowContainer?.visibility = vis
+        allRow?.visibility = vis
+        headerCountersText?.visibility = if (isCollapsed) View.VISIBLE else View.GONE
         collapseButton?.text = if (isCollapsed) "+" else "—"
-        renderState(
-            status = RobotStateStore.runStatus.value,
-            detail = RobotStateStore.statusDetail.value,
-            completed = RobotStateStore.sessionCompletedCount.value
+        layoutParams?.let { params ->
+            params.width = if (isCollapsed) WindowManager.LayoutParams.WRAP_CONTENT else dp(236)
+            rootView?.let { runCatching { windowManager.updateViewLayout(it, params) } }
+        }
+        renderBoth(
+            chrome = RobotStateStore.chromeState.value,
+            via = RobotStateStore.viaState.value
         )
     }
 
@@ -302,42 +405,33 @@ class FloatingOverlayManager(
         runCatching { context.startActivity(intent) }
     }
 
-    fun renderState(status: RobotRunStatus, detail: String, completed: Int) {
+    fun renderBoth(chrome: BotRuntimeState, via: BotRuntimeState) {
         if (rootView == null) return
+        headerCountersText?.text = "C:${chrome.sessionCompleted} V:${via.sessionCompleted}"
+        chromeRow?.let { renderBotRow(it, chrome) }
+        viaRow?.let { renderBotRow(it, via) }
+    }
 
-        val dotColor = when (status) {
+    private fun renderBotRow(refs: BotRowRefs, state: BotRuntimeState) {
+        val dotColor = when (state.runStatus) {
             RobotRunStatus.IDLE -> "#9AA5B8"
             RobotRunStatus.RUNNING -> "#22C55E"
             RobotRunStatus.WAITING_LOADING -> "#F59E0B"
             RobotRunStatus.PAUSED -> "#FBBF24"
             RobotRunStatus.ERROR -> "#EF4444"
         }
-        (statusDot?.background as? GradientDrawable)?.setColor(Color.parseColor(dotColor))
+        (refs.dot.background as? GradientDrawable)?.setColor(Color.parseColor(dotColor))
+        refs.counter.text = "${state.sessionCompleted}✓"
+        refs.status.text = state.statusDetail
 
-        counterText?.text = "$completed ✓"
-        statusText?.text = detail
-
-        val isRunning = status == RobotRunStatus.RUNNING || status == RobotRunStatus.WAITING_LOADING
-        val isPaused = status == RobotRunStatus.PAUSED
-
-        controlsRow?.visibility = View.VISIBLE
-        if (isCollapsed) {
-            startButton?.visibility = if (!isRunning) View.VISIBLE else View.GONE
-            startButton?.text = "▶"
-            pauseButton?.visibility = if (isRunning) View.VISIBLE else View.GONE
-            pauseButton?.text = "⏸"
-            stopButton?.visibility = if (isRunning || isPaused) View.VISIBLE else View.GONE
-            stopButton?.text = "■"
-            micButton?.visibility = View.GONE
-        } else {
-            startButton?.visibility = if (!isRunning) View.VISIBLE else View.GONE
-            startButton?.text = if (isPaused) "▶ Reprendre" else "▶ Start"
-            pauseButton?.visibility = if (isRunning) View.VISIBLE else View.GONE
-            pauseButton?.text = "⏸ Pause"
-            stopButton?.visibility = if (isRunning || isPaused) View.VISIBLE else View.GONE
-            stopButton?.text = "■"
-            micButton?.visibility = View.VISIBLE
-        }
+        val isRunning = state.runStatus == RobotRunStatus.RUNNING || state.runStatus == RobotRunStatus.WAITING_LOADING
+        val isPaused = state.runStatus == RobotRunStatus.PAUSED
+        refs.playPauseBtn.text = if (isRunning) "⏸" else "▶"
+        (refs.playPauseBtn.background as? GradientDrawable)?.setColor(
+            Color.parseColor(if (isRunning) "#F59E0B" else refs.accentHex)
+        )
+        refs.playPauseBtn.setTextColor(Color.parseColor(if (isRunning) "#1A1200" else "#FFFFFF"))
+        refs.stopBtn.visibility = if (isRunning || isPaused) View.VISIBLE else View.GONE
     }
 
     fun setVisible(visible: Boolean) {
@@ -388,5 +482,7 @@ class FloatingOverlayManager(
         }
         rootView = null
         layoutParams = null
+        chromeRow = null
+        viaRow = null
     }
 }

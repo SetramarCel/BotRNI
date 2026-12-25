@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">falieryzaoahhh FF</string>
-    <string name="accessibility_service_description">falieryzaoahhh FF lit l\'écran et effectue les clics automatisés (pr.social sur Firefox et Instagram Lite / Instagram) avec attente intelligente des chargements uniquement lorsque vous appuyez sur Démarrer.</string>
-    <string name="accessibility_service_label">falieryzaoahhh FF Robot</string>
-    <string name="overlay_title">falieryzaoahhh FF</string>
+    <string name="app_name">R\'Nirina bot</string>
+    <string name="accessibility_service_description">R\'Nirina bot lit l\'écran et automatise pr.social sur Chrome (avec Instagram APK) et Via Browser (Instagram Web intégré), avec contrôle flottant unique, attente intelligente des chargements et pauses de sécurité.</string>
+    <string name="accessibility_service_label">R\'Nirina bot</string>
+    <string name="overlay_title">R\'Nirina bot</string>
     <string name="overlay_start">Démarrer</string>
     <string name="overlay_resume">Reprendre</string>
     <string name="overlay_pause">Pause</string>
@@ -12,7 +12,7 @@
     <string name="overlay_status_waiting">Attente chargement…</string>
     <string name="overlay_status_paused">En pause</string>
     <string name="overlay_status_stopped">Arrêté</string>
-    <string name="cd_robot_banner">Illustration du workflow automatisé falieryzaoahhh</string>
+    <string name="cd_robot_banner">Illustration du workflow automatisé R\'Nirina bot</string>
     <string name="cd_play_button">Démarrer le robot</string>
     <string name="cd_pause_button">Mettre le robot en pause</string>
     <string name="cd_stop_button">Arrêter le robot</string>

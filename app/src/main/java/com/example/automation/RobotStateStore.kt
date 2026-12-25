@@ -10,6 +10,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class BotTarget(val shortLabel: String, val displayLabel: String) {
+    CHROME("Chrome", "PR.social Chrome (+ App IG)"),
+    VIA("Via", "PR.social Via (IG Web)")
+}
+
 enum class RobotRunStatus(val label: String) {
     IDLE("Prêt"),
     RUNNING("En cours"),
@@ -22,17 +27,28 @@ enum class WorkflowStep(val stepNumber: Int, val label: String) {
     IDLE(0, "En attente de démarrage"),
     SELECT_TASK(1, "Abonnement / J'aime"),
     TAP_COMMENCER(2, "Commencer la tâche"),
-    OPEN_INSTAGRAM(3, "Ouvrir App Instagram"),
-    WAIT_AND_SUIVRE(4, "Suivre / J'adore (App IG)"),
-    RETURN_TO_CHROME(5, "Retour Firefox"),
-    TAP_VERIFIER(6, "Vérifier la tâche"),
+    OPEN_INSTAGRAM(3, "Ouvrir Instagram"),
+    WAIT_AND_SUIVRE(4, "Suivre / S'abonner / J'adore"),
+    RETURN_TO_BROWSER(5, "Retour navigateur"),
+    TAP_VERIFIER(6, "Vérifier (après 2s)"),
     TAP_NEXT_TASK(7, "Tâche suivante ↻")
 }
 
+data class BotRuntimeState(
+    val target: BotTarget,
+    val runStatus: RobotRunStatus = RobotRunStatus.IDLE,
+    val currentStep: WorkflowStep = WorkflowStep.IDLE,
+    val statusDetail: String = if (target == BotTarget.CHROME) "Prêt — Chrome + App IG" else "Prêt — Via (IG Web)",
+    val sessionCompleted: Int = 0
+)
+
 sealed interface RobotCommand {
-    data object StartOrResume : RobotCommand
-    data object Pause : RobotCommand
-    data object Stop : RobotCommand
+    data class StartOrResume(val target: BotTarget) : RobotCommand
+    data class Pause(val target: BotTarget) : RobotCommand
+    data class Stop(val target: BotTarget) : RobotCommand
+    data object StartAll : RobotCommand
+    data object PauseAll : RobotCommand
+    data object StopAll : RobotCommand
     data object ShowOverlay : RobotCommand
     data object HideOverlay : RobotCommand
 }
@@ -40,7 +56,7 @@ sealed interface RobotCommand {
 sealed interface VoiceActionRequest {
     data object GlobalBack : VoiceActionRequest
     data object ScrollDown : VoiceActionRequest
-    data object OpenChrome : VoiceActionRequest
+    data class OpenBrowser(val target: BotTarget) : VoiceActionRequest
     data object RefreshPage : VoiceActionRequest
     data class TapByText(val targetQuery: String, val rawSpeech: String) : VoiceActionRequest
 }
@@ -56,20 +72,14 @@ object RobotStateStore {
     private val _isServiceConnected = MutableStateFlow(false)
     val isServiceConnected: StateFlow<Boolean> = _isServiceConnected.asStateFlow()
 
-    private val _runStatus = MutableStateFlow(RobotRunStatus.IDLE)
-    val runStatus: StateFlow<RobotRunStatus> = _runStatus.asStateFlow()
+    private val _chromeState = MutableStateFlow(BotRuntimeState(BotTarget.CHROME))
+    val chromeState: StateFlow<BotRuntimeState> = _chromeState.asStateFlow()
 
-    private val _currentStep = MutableStateFlow(WorkflowStep.IDLE)
-    val currentStep: StateFlow<WorkflowStep> = _currentStep.asStateFlow()
-
-    private val _statusDetail = MutableStateFlow("Prêt — Firefox + App Instagram")
-    val statusDetail: StateFlow<String> = _statusDetail.asStateFlow()
+    private val _viaState = MutableStateFlow(BotRuntimeState(BotTarget.VIA))
+    val viaState: StateFlow<BotRuntimeState> = _viaState.asStateFlow()
 
     private val _lastVoiceAnnouncement = MutableStateFlow("")
     val lastVoiceAnnouncement: StateFlow<String> = _lastVoiceAnnouncement.asStateFlow()
-
-    private val _sessionCompletedCount = MutableStateFlow(0)
-    val sessionCompletedCount: StateFlow<Int> = _sessionCompletedCount.asStateFlow()
 
     private val _logs = MutableStateFlow<List<RobotLogEntry>>(emptyList())
     val logs: StateFlow<List<RobotLogEntry>> = _logs.asStateFlow()
@@ -83,33 +93,54 @@ object RobotStateStore {
     private var logCounter = 0L
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
+    fun stateOf(target: BotTarget): BotRuntimeState {
+        return if (target == BotTarget.CHROME) _chromeState.value else _viaState.value
+    }
+
     fun setServiceConnected(connected: Boolean) {
         _isServiceConnected.value = connected
         if (!connected) {
-            _runStatus.value = RobotRunStatus.IDLE
-            _currentStep.value = WorkflowStep.IDLE
-            _statusDetail.value = "Service d'accessibilité désactivé"
-        } else if (_runStatus.value == RobotRunStatus.IDLE) {
-            _statusDetail.value = "Prêt — Firefox + App Instagram"
+            _chromeState.value = BotRuntimeState(
+                target = BotTarget.CHROME,
+                statusDetail = "Accessibilité inactive"
+            )
+            _viaState.value = BotRuntimeState(
+                target = BotTarget.VIA,
+                statusDetail = "Accessibilité inactive"
+            )
+        } else {
+            if (_chromeState.value.runStatus == RobotRunStatus.IDLE) {
+                _chromeState.value = _chromeState.value.copy(statusDetail = "Prêt — Chrome + App IG")
+            }
+            if (_viaState.value.runStatus == RobotRunStatus.IDLE) {
+                _viaState.value = _viaState.value.copy(statusDetail = "Prêt — Via (IG Web)")
+            }
         }
     }
 
-    fun updateState(
+    fun updateBotState(
+        target: BotTarget,
         status: RobotRunStatus? = null,
         step: WorkflowStep? = null,
         detail: String? = null
     ) {
-        if (status != null) _runStatus.value = status
-        if (step != null) _currentStep.value = step
-        if (detail != null) _statusDetail.value = detail
+        val flow = if (target == BotTarget.CHROME) _chromeState else _viaState
+        val current = flow.value
+        flow.value = current.copy(
+            runStatus = status ?: current.runStatus,
+            currentStep = step ?: current.currentStep,
+            statusDetail = detail ?: current.statusDetail
+        )
     }
 
-    fun incrementSessionCompleted() {
-        _sessionCompletedCount.value = _sessionCompletedCount.value + 1
+    fun incrementSessionCompleted(target: BotTarget) {
+        val flow = if (target == BotTarget.CHROME) _chromeState else _viaState
+        flow.value = flow.value.copy(sessionCompleted = flow.value.sessionCompleted + 1)
     }
 
-    fun resetSessionCompleted() {
-        _sessionCompletedCount.value = 0
+    fun resetSessionCompleted(target: BotTarget) {
+        val flow = if (target == BotTarget.CHROME) _chromeState else _viaState
+        flow.value = flow.value.copy(sessionCompleted = 0)
     }
 
     fun setLastVoiceAnnouncement(text: String) {
@@ -123,7 +154,7 @@ object RobotStateStore {
             message = message,
             isError = isError
         )
-        _logs.value = (listOf(entry) + _logs.value).take(80)
+        _logs.value = (listOf(entry) + _logs.value).take(90)
     }
 
     fun clearLogs() {

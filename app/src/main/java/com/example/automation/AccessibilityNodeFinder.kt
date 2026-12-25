@@ -364,7 +364,7 @@ object AccessibilityNodeFinder {
     ): ScreenNodeSnapshot? {
         if (!isTaskModalOpen(nodes)) return null
         val wb = resolveBounds(windowBounds, 1080, screenHeight)
-        val minTop = wb.top + (wb.height() * 0.14f).toInt()
+        val minTop = wb.top + (wb.height() * 0.12f).toInt()
         return nodes.pickTightestMatch { snap ->
             val lower = norm(snap.combinedLabel).lowercase()
             val vid = snap.viewId.lowercase()
@@ -372,7 +372,8 @@ object AccessibilityNodeFinder {
                 vid.contains("location_bar") ||
                 vid.contains("url_field") ||
                 vid.contains("omnibox") ||
-                vid.contains("mozac_browser_toolbar_url")
+                vid.contains("address") ||
+                vid.contains("toolbar_url")
             !isUrlBar &&
                 snap.bounds.top >= minTop &&
                 !lower.contains("copier") &&
@@ -1001,8 +1002,8 @@ object AccessibilityNodeFinder {
         windowBounds: Rect? = null
     ): ScreenNodeSnapshot? {
         val wb = resolveBounds(windowBounds, screenWidth, screenHeight)
-        val minCenterY = wb.top + (wb.height() * 0.08f).toInt()
-        val maxBottom = wb.top + (wb.height() * 0.96f).toInt()
+        val minCenterY = wb.top + (wb.height() * 0.06f).toInt()
+        val maxBottom = wb.top + (wb.height() * 0.99f).toInt()
         val maxNodeHeight = (wb.height() * 0.25f).toInt()
 
         fun isExcludedUnlikeOrOther(l: String): Boolean {
@@ -1016,6 +1017,7 @@ object AccessibilityNodeFinder {
                 l.contains("retirer la mention jadore") || l.contains("retirer jadore") ||
                 l.contains("supprimer la mention jadore") || l.contains("supprimer jadore") ||
                 l.contains("comment") || l.contains("partag") || l.contains("share") ||
+                l.contains("enregistr") || l.contains("save") || l.contains("bookmark") ||
                 l.contains("republi") || l.contains("repost") || l.contains("whatsapp") ||
                 l.contains("suivre") || l.contains("follow") ||
                 l.contains("notification") || l.contains("profil") || l.contains("profile") ||
@@ -1025,8 +1027,8 @@ object AccessibilityNodeFinder {
 
         fun likeRank(snap: ScreenNodeSnapshot): Int? {
             if (snap.bounds.centerY() < minCenterY || snap.bounds.bottom > maxBottom) return null
-            if (snap.bounds.top < wb.top + (wb.height() * 0.04f).toInt()) return null
-            if (snap.bounds.width() < 18 || snap.bounds.height() !in 14..maxNodeHeight) return null
+            if (snap.bounds.top < wb.top + (wb.height() * 0.03f).toInt()) return null
+            if (snap.bounds.width() < 16 || snap.bounds.height() !in 14..maxNodeHeight) return null
             if (snap.isSelected) return null
 
             val t = norm(snap.text).lowercase()
@@ -1061,7 +1063,9 @@ object AccessibilityNodeFinder {
                 t == "like" || d == "like" ||
                 t == "heart" || d == "heart" ||
                 t == "coeur" || d == "coeur" ||
-                t == "cœur" || d == "cœur"
+                t == "cœur" || d == "cœur" ||
+                t == "me gusta" || d == "me gusta" ||
+                t == "curtir" || d == "curtir"
             if (isExactOtherLike) return 1
 
             val isLikeViewId = (vid.contains("like_button") || vid.contains("clips_like") ||
@@ -1095,7 +1099,7 @@ object AccessibilityNodeFinder {
                 compareBy<Pair<ScreenNodeSnapshot, Int>>(
                     { it.second },
                     { !it.first.isClickable },
-                    { it.first.bounds.centerX() < wb.left + (wb.width() * 0.65f).toInt() },
+                    { it.first.bounds.width().toLong() * it.first.bounds.height().toLong() },
                     { it.first.bounds.top }
                 )
             )
@@ -1134,46 +1138,79 @@ object AccessibilityNodeFinder {
                 snap.bounds.top <= wb.top + (wb.height() * 0.22f).toInt()
         }
         // Only trust the right-edge heart heuristic when we clearly see a Reels vertical action rail (>=2 counters) or explicit Reels title.
-        if (rightCounters.size < 2 && !isExplicitReelsTitle) {
-            return null
+        if (rightCounters.size >= 2 || isExplicitReelsTitle) {
+            val topCounter = rightCounters.firstOrNull()
+
+            // 2. Check compact clickable icons on the right rail without known Comment/Share/Menu/Header labels
+            val excludedLabels = listOf(
+                "comment", "republi", "repost", "partag", "share", "whatsapp",
+                "option", "plus", "more", "menu", "suivre", "follow",
+                "caméra", "camera", "son", "audio", "muet", "mute",
+                "retour", "back", "fermer", "close", "enregistr", "save",
+                "bookmark", "recherch", "search", "envoyer", "send",
+                "profil", "profile", "avatar", "notification"
+            )
+            val maxHeartCenterY = topCounter?.bounds?.centerY() ?: railMaxY
+            val minHeartCenterY = topCounter?.let {
+                (it.bounds.top - (110 * density).toInt()).coerceAtLeast(railMinY)
+            } ?: unanchoredMinY
+
+            val railClickable = nodes.filter { snap ->
+                val l = norm(snap.combinedLabel).lowercase()
+                snap.isClickable &&
+                    snap.bounds.centerX() >= railMinX &&
+                    snap.bounds.top >= (if (topCounter != null) railMinY else unanchoredMinY) &&
+                    snap.bounds.centerY() in minHeartCenterY..maxHeartCenterY &&
+                    snap.bounds.width() in 18..(wb.width() * 0.24f).toInt() &&
+                    snap.bounds.height() in 18..(wb.height() * 0.14f).toInt() &&
+                    l.firstOrNull()?.isDigit() != true &&
+                    excludedLabels.none { kw -> l.contains(kw) }
+            }.sortedBy { it.bounds.top }
+
+            if (railClickable.isNotEmpty()) {
+                val topIcon = railClickable.first()
+                return (topIcon.tapX to topIcon.tapY) to topIcon
+            }
+
+            // 3. Fallback directly above topCounter when the Heart ImageView itself isn't exposed as clickable
+            if (topCounter != null) {
+                val heartY = (topCounter.bounds.top - (26 * density).toInt()).coerceAtLeast(railMinY)
+                return (topCounter.tapX to heartY) to null
+            }
         }
-        val topCounter = rightCounters.firstOrNull()
 
-        // 2. Check compact clickable icons on the right rail without known Comment/Share/Menu/Header labels
-        val excludedLabels = listOf(
-            "comment", "republi", "repost", "partag", "share", "whatsapp",
-            "option", "plus", "more", "menu", "suivre", "follow",
-            "caméra", "camera", "son", "audio", "muet", "mute",
-            "retour", "back", "fermer", "close", "enregistr", "save",
-            "bookmark", "recherch", "search", "envoyer", "send",
-            "profil", "profile", "avatar", "notification"
-        )
-        val maxHeartCenterY = topCounter?.bounds?.centerY() ?: railMaxY
-        val minHeartCenterY = topCounter?.let {
-            (it.bounds.top - (110 * density).toInt()).coerceAtLeast(railMinY)
-        } ?: unanchoredMinY
-
-        val railClickable = nodes.filter { snap ->
+        // 4. Bottom-bar post fallback (when J'adore moved below the image/video next to Comment & Share!)
+        val bottomMinY = wb.top + (wb.height() * 0.25f).toInt()
+        val bottomMaxY = wb.top + (wb.height() * 0.98f).toInt()
+        val commentIcon = nodes.firstOrNull { snap ->
             val l = norm(snap.combinedLabel).lowercase()
-            snap.isClickable &&
-                snap.bounds.centerX() >= railMinX &&
-                snap.bounds.top >= (if (topCounter != null) railMinY else unanchoredMinY) &&
-                snap.bounds.centerY() in minHeartCenterY..maxHeartCenterY &&
-                snap.bounds.width() in 18..(wb.width() * 0.24f).toInt() &&
-                snap.bounds.height() in 18..(wb.height() * 0.14f).toInt() &&
-                l.firstOrNull()?.isDigit() != true &&
-                excludedLabels.none { kw -> l.contains(kw) }
-        }.sortedBy { it.bounds.top }
-
-        if (railClickable.isNotEmpty()) {
-            val topIcon = railClickable.first()
-            return (topIcon.tapX to topIcon.tapY) to topIcon
+            val d = norm(snap.contentDesc).lowercase()
+            snap.bounds.centerY() in bottomMinY..bottomMaxY &&
+                snap.bounds.width() in 16..(wb.width() * 0.22f).toInt() &&
+                snap.bounds.height() in 16..(wb.height() * 0.12f).toInt() &&
+                snap.bounds.centerX() in (wb.left + (wb.width() * 0.12f).toInt())..(wb.left + (wb.width() * 0.65f).toInt()) &&
+                (d == "commenter" || d == "comment" || d.startsWith("commenter") || l == "commenter" || l == "comment")
         }
-
-        // 3. Fallback directly above topCounter when the Heart ImageView itself isn't exposed as clickable
-        if (topCounter != null) {
-            val heartY = (topCounter.bounds.top - (26 * density).toInt()).coerceAtLeast(railMinY)
-            return (topCounter.tapX to heartY) to null
+        if (commentIcon != null) {
+            val leftIcon = nodes
+                .filter { snap ->
+                    val l = norm(snap.combinedLabel).lowercase()
+                    snap.bounds.centerX() < commentIcon.bounds.left + 8 &&
+                        snap.bounds.centerX() >= wb.left &&
+                        kotlin.math.abs(snap.bounds.centerY() - commentIcon.bounds.centerY()) <= (36 * density).toInt() &&
+                        snap.bounds.width() in 16..(wb.width() * 0.20f).toInt() &&
+                        snap.bounds.height() in 16..(wb.height() * 0.12f).toInt() &&
+                        !l.contains("comment") && !l.contains("partag") && !l.contains("share") &&
+                        !l.contains("enregistr") && !l.contains("save") &&
+                        !l.contains("je n'adore plus") && !l.contains("je n'aime plus") && !l.contains("unlike")
+                }
+                .sortedByDescending { it.bounds.centerX() }
+                .firstOrNull()
+            if (leftIcon != null) {
+                return (leftIcon.tapX to leftIcon.tapY) to leftIcon
+            }
+            val estX = (commentIcon.bounds.left - (28 * density).toInt()).coerceAtLeast(wb.left + (20 * density).toInt())
+            return (estX to commentIcon.tapY) to null
         }
 
         return null
@@ -1321,20 +1358,28 @@ object AccessibilityNodeFinder {
             val t = norm(snap.text).lowercase()
             val d = norm(snap.contentDesc).lowercase()
             val l = norm(snap.combinedLabel).lowercase()
-            if (l.contains("s'abonn") || l.contains("sabonn")) return null
+            if (l.contains("abonnés") || l.contains("abonnes") || l.contains("followers") || l.contains("following")) {
+                return null
+            }
 
             val exactSuivre = t == "suivre" || t == "suivre en retour" ||
                 d == "suivre" || d == "suivre en retour" ||
                 l == "suivre" || l == "suivre en retour"
-            val suivreDesc = d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par ")
             val exactFollow = t == "follow" || t == "follow back" ||
                 d == "follow" || d == "follow back" ||
                 l == "follow" || l == "follow back"
+            val exactSabonner = t == "s'abonner" || t == "sabonner" || t == "s'abonner en retour" ||
+                d == "s'abonner" || d == "sabonner" || d == "s'abonner en retour" ||
+                l == "s'abonner" || l == "sabonner" || l == "s'abonner en retour"
+            val descFollow = (d.startsWith("suivre ") && !d.contains("suivez") && !d.contains("par ")) ||
+                (d.startsWith("s'abonner ") && !d.contains("abonnés") && !d.contains("abonnes")) ||
+                (d.startsWith("follow ") && !d.contains("by ") && !d.contains("followers"))
 
             val rank = when {
                 exactSuivre -> 0
-                suivreDesc -> 1
-                exactFollow -> 2
+                exactFollow -> 1
+                exactSabonner -> 2
+                descFollow -> 3
                 else -> return null
             }
 
@@ -1432,10 +1477,24 @@ object AccessibilityNodeFinder {
                 !l.contains("ouvrir avec") &&
                 !l.contains("open with") &&
                 !l.contains("chrome") &&
-                !l.contains("firefox") &&
-                !l.contains("mozilla") &&
-                !l.contains("fenix") &&
-                !l.contains("focus") &&
+                !l.contains("via") &&
+                l.length <= 36
+        }
+    }
+
+    fun findAppChooserVia(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
+        val hasChooser = nodes.any {
+            val l = norm(it.combinedLabel).lowercase()
+            l.contains("ouvrir avec") || l.contains("open with") || l.contains("toujours") || l.contains("une seule fois")
+        }
+        if (!hasChooser) return null
+        return nodes.firstOrNull { snap ->
+            val l = norm(snap.combinedLabel).lowercase()
+            (l == "via" || l == "via browser" || l == "navigateur via" || l.startsWith("via ")) &&
+                !l.contains("ouvrir avec") &&
+                !l.contains("open with") &&
+                !l.contains("instagram") &&
+                !l.contains("chrome") &&
                 l.length <= 36
         }
     }
@@ -1456,7 +1515,8 @@ object AccessibilityNodeFinder {
                     vid.contains("location_bar") ||
                     vid.contains("url_field") ||
                     vid.contains("omnibox") ||
-                    vid.contains("mozac_browser_toolbar_url")
+                    vid.contains("address") ||
+                    vid.contains("toolbar_url")
                 val inTopZone = snap.bounds.top >= wb.top - 20 && snap.bounds.top <= maxTop
                 val inBottomToolbarZone = snap.bounds.top >= bottomToolbarMinTop && snap.bounds.bottom <= wb.bottom + 20
                 (isExplicitUrlId && (inTopZone || inBottomToolbarZone)) ||
@@ -1686,7 +1746,14 @@ object AccessibilityNodeFinder {
     fun findChromeInRecents(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
         return nodes.firstOrNull { snap ->
             val l = snap.combinedLabel.lowercase()
-            l == "firefox" || l.contains("firefox") || l.contains("mozilla") || l.startsWith("pr.social")
+            l == "chrome" || l.contains("google chrome")
+        }
+    }
+
+    fun findViaInRecents(nodes: List<ScreenNodeSnapshot>): ScreenNodeSnapshot? {
+        return nodes.firstOrNull { snap ->
+            val l = snap.combinedLabel.lowercase()
+            l == "via" || l == "via browser" || l.contains("navigateur via")
         }
     }
 

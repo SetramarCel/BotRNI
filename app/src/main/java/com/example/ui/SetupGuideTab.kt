@@ -40,14 +40,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.SignalGreen
+import com.example.ui.theme.StopCrimson
 
 @Composable
 fun SetupGuideTab(
-    isServiceEnabled: Boolean,
+    isServiceConnected: Boolean,
+    isServiceKilled: Boolean,
     userDisplayName: String,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenAppBatterySettings: () -> Unit,
     onOpenChromePrSocial: () -> Unit,
+    onOpenViaPrSocial: () -> Unit,
     onOpenVoiceCommand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -67,12 +70,9 @@ fun SetupGuideTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text("Démarches & Vahaolana raha misy olana", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        text = "Démarches pour l'activer sur votre téléphone",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Text(
-                        text = "Suivez ces 5 étapes simples (zavatra kitina ao amin'ny Paramètres) pour faire fonctionner falieryzaoahhh FF et les commandes vocales.",
+                        text = "Araho ireto dingana ireto mba tsy hiala na ho tapaka mihitsy ny Accessibilité sy hiasa tsara ny Chrome (+ App IG) ary ny Via Browser (IG Web).",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -83,32 +83,38 @@ fun SetupGuideTab(
         item {
             GuideStepCard(
                 stepNumber = 1,
-                title = "Activer falieryzaoahhh FF dans Accessibilité",
-                done = isServiceEnabled,
+                title = "Activer R'Nirina bot dans Accessibilité",
+                done = isServiceConnected,
+                isError = isServiceKilled,
                 instructions = listOf(
-                    "Appuyez sur « Ouvrir Paramètres Accessibilité » ci-dessous.",
-                    "Cherchez « Services installés » ou « Applications téléchargées ».",
-                    "Touchez « falieryzaoahhh FF Robot » puis activez l'interrupteur (Autoriser).",
-                    "Note Huawei / EMUI : si le bouton est grisé ou bloqué, allez dans Paramètres > Applications > falieryzaoahhh FF > menu ⋮ en haut > Autoriser les paramètres restreints."
+                    "Tsindrio « Ouvrir Paramètres Accessibilité » eto ambany.",
+                    "Tadiavo « Services installés » na « Applications téléchargées » → « R'Nirina bot » → Activez.",
+                    "Raha tapaka ny Accessibilité (service arrêté) : ataovy OFF indray aloha dia ataovy ON vaovao.",
+                    "Huawei / Xiaomi / Samsung : raha voasakana (grisé) ny bokotra, midira Paramètres > Applications > R'Nirina bot > menu ⋮ > Autoriser les paramètres restreints."
                 )
             ) {
                 Button(
                     onClick = onOpenAccessibilitySettings,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("guide_accessibility_btn"),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("guide_accessibility_btn"),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isServiceEnabled) SignalGreen else EmberOrange
+                        containerColor = when {
+                            isServiceConnected -> SignalGreen
+                            isServiceKilled -> StopCrimson
+                            else -> EmberOrange
+                        }
                     )
                 ) {
                     Icon(
-                        imageVector = if (isServiceEnabled) Icons.Rounded.CheckCircle else Icons.Rounded.AccessibilityNew,
+                        imageVector = if (isServiceConnected) Icons.Rounded.CheckCircle else Icons.Rounded.AccessibilityNew,
                         contentDescription = null
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        if (isServiceEnabled) "Service activé ✓ (Paramètres)" else "Ouvrir Paramètres Accessibilité"
+                        when {
+                            isServiceConnected -> "Service actif ✓ (Paramètres)"
+                            isServiceKilled -> "Réactiver Accessibilité (tapaka!)"
+                            else -> "Ouvrir Paramètres Accessibilité"
+                        }
                     )
                 }
             }
@@ -117,24 +123,22 @@ fun SetupGuideTab(
         item {
             GuideStepCard(
                 stepNumber = 2,
-                title = "Empêcher la coupure en arrière-plan",
+                title = "Tsy ho tapaka ny Accessibilité (Batterie & Arrière-plan)",
                 done = false,
                 instructions = listOf(
-                    "Ouvrez les infos de l'application falieryzaoahhh FF ci-dessous.",
-                    "Allez dans Batterie (ou Lancement d'application sur Huawei).",
-                    "Désactivez « Gérer automatiquement » / mettez sur « Sans restriction » pour que le robot ne s'arrête pas entre Firefox et Instagram Lite."
+                    "Midira Infos de l'application > Batterie → safidio « Sans restriction » / désactiver économiseur.",
+                    "Huawei / Honor : Batterie > Lancement d'application > R'Nirina bot → esory ny « Gérer automatiquement » dia velomy ny 3 (Auto, Secondaire, Arrière-plan).",
+                    "Xiaomi / Redmi : Autostart ON + Batterie sans restriction.",
+                    "Ao amin'ny menu Récents (bokotra efajoro) : hidio (verrouiller 🔒) ny R'Nirina bot mba tsy ho vonoin'ny RAM."
                 )
             ) {
                 OutlinedButton(
                     onClick = onOpenAppBatterySettings,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("guide_battery_btn")
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("guide_battery_btn")
                 ) {
                     Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ouvrir Infos & Batterie falieryzaoahhh FF")
+                    Text("Ouvrir Infos & Batterie")
                 }
             }
         }
@@ -142,25 +146,21 @@ fun SetupGuideTab(
         item {
             GuideStepCard(
                 stepNumber = 3,
-                title = "Préparer Firefox et Instagram Lite",
+                title = "PR.social Chrome + Application Instagram",
                 done = false,
                 instructions = listOf(
-                    "Connectez-vous à votre compte Instagram dans Instagram Lite (ou Instagram).",
-                    "Dans Firefox > Paramètres > Ouvrir les liens dans les applis → choisissez « Toujours » (mba hisokatra ao amin'ny APK Instagram).",
-                    "Ouvrez Firefox sur https://pr.social/tasks (onglet Tâches).",
-                    "Assurez-vous que le panneau flottant orange PR.social Firefox est visible."
+                    "Midira amin'ny kaonty Instagram ao amin'ny Instagram Lite (na Instagram).",
+                    "Sokafy https://pr.social/tasks ao amin'ny Chrome.",
+                    "Rehefa misokatra ny lien Instagram avy ao amin'ny Chrome dia mandeha ao amin'ny App Instagram ny robot, manamarina @anaran'olona, manao Suivre / S'abonner / Follow na J'adore, dia miverina miandry 2s vao Vérifier."
                 )
             ) {
                 FilledTonalButton(
                     onClick = onOpenChromePrSocial,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("guide_chrome_btn")
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("guide_chrome_btn")
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ouvrir pr.social/tasks dans Firefox")
+                    Text("Ouvrir pr.social/tasks dans Chrome")
                 }
             }
         }
@@ -168,33 +168,52 @@ fun SetupGuideTab(
         item {
             GuideStepCard(
                 stepNumber = 4,
-                title = "Démarrer, Pause et Stop",
+                title = "PR.social Via Browser (Instagram Web anatiny iany)",
                 done = false,
                 instructions = listOf(
-                    "Le robot ne démarre jamais seul : appuyez sur « ▶ Démarrer » sur la bulle flottante quand vous êtes prêt.",
-                    "Il gère Abonnement (Suivre) et J'aime sur Instagram, attend le chrono « Commencer dans… » ainsi que le chargement en haut avant de cliquer.",
-                    "Appuyez sur « ⏸ Pause » ou « ■ Stop » à tout moment pour arrêter immédiatement."
+                    "Ao amin'ny Via Browser, midira ao amin'ny instagram.com (kaontinao) sy pr.social/tasks.",
+                    "TENA ILAINA : ao amin'ny Via > Paramètres > Général / Avancé → aza avela hanokatra application ivelany ny lien (mba tsy hivoaka makany Instagram APK fa hijanona ao anatiny Via iany).",
+                    "Azo atao demi-écran sy version ordinateur tsara : mi-scroll ny robot mitady Suivre/S'abonner sy J'adore na eny ambany aza."
+                )
+            ) {
+                FilledTonalButton(
+                    onClick = onOpenViaPrSocial,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("guide_via_btn")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Ouvrir pr.social/tasks dans Via")
+                }
+            }
+        }
+
+        item {
+            GuideStepCard(
+                stepNumber = 5,
+                title = "Panneau flottant unique & Pause sécurité",
+                done = false,
+                instructions = listOf(
+                    "Panneau flottant IRAY ihany no miseho : afaka mandefa Chrome irery, Via irery, na « ▶ Les 2 » miaraka, ary manao Stop ny iray tsy ilaina.",
+                    "Raha efa voasuivre ilay kaonty dia tsy mikitika na inona na inona intsony izy fa miverina avy hatrany, miandry 2s dia manindry Vérifier.",
+                    "Mijanona mandeha foana ny écran rehefa miasa na iray fotsiny aza ny bot."
                 )
             )
         }
 
         item {
             GuideStepCard(
-                stepNumber = 5,
-                title = "Feo fampidirana & Baiko amin'ny feo",
+                stepNumber = 6,
+                title = "Feo R'Nirina bot & Baiko @ Feo",
                 done = false,
                 instructions = listOf(
-                    "Alohan'ny hanombohan'ny robot sy isaky ny 3 minitra izy no miteny amin'ny teny frantsay hoe : « $activeName a créé cette application, et elle n'est pas à vendre. »",
-                    "Raha hibaiko ny robot amin'ny feo, tsindrio « 🎙 Feo » eo amin'ny panneau flottant (na eto ambany), dia omeo alalana ny Mikrô (Microphone) amin'ny voalohany.",
-                    "Baiko azo tenenina : « Démarrer / Alefa », « Pause », « Stop / Ajanony », « Tsindrio <anarana bokotra> », « Midina », « Miverena »."
+                    "Isaky ny manomboka sy isaky ny 3 minitra izy no miteny : « Tsy azo atao ny mivarotra anito apk ito fa manimba bot ny mizara azy »",
+                    "Tsindrio « 🎙 » eo amin'ny panneau flottant mba hibaiko amin'ny feo.",
+                    "Baiko : « Alefa Chrome », « Stop Chrome », « Alefa Via », « Stop Via », « Alefa daholo », « Stop daholo », « Actualiser », « Midina », « Miverena »."
                 )
             ) {
                 FilledTonalButton(
                     onClick = onOpenVoiceCommand,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("guide_voice_btn")
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("guide_voice_btn")
                 ) {
                     Icon(Icons.Rounded.Mic, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
@@ -212,15 +231,21 @@ private fun GuideStepCard(
     stepNumber: Int,
     title: String,
     done: Boolean,
+    isError: Boolean = false,
     instructions: List<String>,
     actionContent: (@Composable () -> Unit)? = null
 ) {
+    val accent = when {
+        done -> SignalGreen
+        isError -> StopCrimson
+        else -> EmberOrange
+    }
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             1.dp,
-            if (done) SignalGreen.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline
+            if (done || isError) accent.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline
         )
     ) {
         Column(
@@ -229,10 +254,7 @@ private fun GuideStepCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(if (done) SignalGreen else EmberOrange),
+                    modifier = Modifier.size(28.dp).clip(CircleShape).background(accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -242,12 +264,8 @@ private fun GuideStepCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium
-                )
+                Text(title, style = MaterialTheme.typography.titleMedium)
             }
-
             instructions.forEach { line ->
                 Text(
                     text = "• $line",
@@ -255,7 +273,6 @@ private fun GuideStepCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
             if (actionContent != null) {
                 Spacer(modifier = Modifier.height(2.dp))
                 actionContent()

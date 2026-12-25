@@ -67,20 +67,20 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                 title = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "falieryzaoahhh FF",
+                            text = "R'Nirina bot",
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = if (state.isServiceEnabled) {
-                                "Accessibilité active"
-                            } else {
-                                "Accessibilité inactive"
+                            text = when {
+                                state.isServiceConnected -> "Accessibilité active • Chrome & Via"
+                                state.isServiceKilled -> "Service arrêté — à réactiver"
+                                else -> "Accessibilité inactive"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (state.isServiceEnabled) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.tertiary
+                            color = when {
+                                state.isServiceConnected -> MaterialTheme.colorScheme.secondary
+                                state.isServiceKilled -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.tertiary
                             }
                         )
                     }
@@ -134,16 +134,20 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                         state = state,
                         onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
                         onOpenChromePrSocial = { viewModel.openPrSocialInChrome(context) },
+                        onOpenViaPrSocial = { viewModel.openPrSocialInVia(context) },
                         onOpenVoiceCommand = { viewModel.openVoiceCommandDialog(context) },
-                        onStartOrResume = { viewModel.startOrResume() },
-                        onPause = { viewModel.pause() },
-                        onStop = { viewModel.stop() },
-                        onClearLogs = { viewModel.clearLogs() },
+                        onStartOrResume = viewModel::startOrResume,
+                        onPause = viewModel::pause,
+                        onStop = viewModel::stop,
+                        onStartAll = viewModel::startAll,
+                        onStopAll = viewModel::stopAll,
+                        onOpenUpdateUrl = { url -> viewModel.openExternalUrl(context, url) },
+                        onClearLogs = viewModel::clearLogs,
                         onOpenGuideTab = { selectedTabIndex = 2 }
                     )
                     BottomTab.TIMING -> TimingSettingsTab(
                         config = state.config,
-                        onBrowserProfileModeChange = viewModel::updateBrowserProfileMode,
+                        updateStatus = state.updateStatus,
                         onMinDelayChange = viewModel::updateMinDelay,
                         onMaxDelayChange = viewModel::updateMaxDelay,
                         onFollowSettleDelayChange = viewModel::updateFollowSettleDelay,
@@ -154,14 +158,20 @@ fun ClickBotApp(viewModel: RobotViewModel) {
                         onShowOverlayChange = viewModel::updateShowFloatingOverlay,
                         onVoiceEnabledChange = viewModel::updateVoiceEnabled,
                         onUserDisplayNameChange = viewModel::updateUserDisplayName,
+                        onAutoUpdateChange = viewModel::updateAutoUpdateEnabled,
+                        onUpdateRepoChange = viewModel::updateRepoPath,
+                        onCheckUpdateNow = viewModel::checkForUpdatesNow,
+                        onOpenUpdateUrl = { url -> viewModel.openExternalUrl(context, url) },
                         onTestVoice = { viewModel.testVoiceGreeting(context) }
                     )
                     BottomTab.GUIDE -> SetupGuideTab(
-                        isServiceEnabled = state.isServiceEnabled,
+                        isServiceConnected = state.isServiceConnected,
+                        isServiceKilled = state.isServiceKilled,
                         userDisplayName = state.config.userDisplayName,
                         onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
                         onOpenAppBatterySettings = { viewModel.openAppDetailsSettings(context) },
                         onOpenChromePrSocial = { viewModel.openPrSocialInChrome(context) },
+                        onOpenViaPrSocial = { viewModel.openPrSocialInVia(context) },
                         onOpenVoiceCommand = { viewModel.openVoiceCommandDialog(context) }
                     )
                 }

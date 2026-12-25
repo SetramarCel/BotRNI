@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +30,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,39 +59,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.automation.BotRuntimeState
+import com.example.automation.BotTarget
 import com.example.automation.RobotRunStatus
-import com.example.automation.WorkflowStep
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.StopCrimson
 import com.example.ui.theme.WaitAmber
 
-private val FirefoxOrange = Color(0xFFF97316)
+private val ChromeBlue = Color(0xFF3B82F6)
+private val ViaEmerald = Color(0xFF10B981)
 
 @Composable
 fun ConsoleTab(
     state: RobotDashboardUiState,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenChromePrSocial: () -> Unit,
+    onOpenViaPrSocial: () -> Unit,
     onOpenVoiceCommand: () -> Unit,
-    onStartOrResume: () -> Unit,
-    onPause: () -> Unit,
-    onStop: () -> Unit,
+    onStartOrResume: (BotTarget) -> Unit,
+    onPause: (BotTarget) -> Unit,
+    onStop: (BotTarget) -> Unit,
+    onStartAll: () -> Unit,
+    onStopAll: () -> Unit,
+    onOpenUpdateUrl: (String) -> Unit,
     onClearLogs: () -> Unit,
     onOpenGuideTab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val chromeRunning = state.chromeState.runStatus == RobotRunStatus.RUNNING ||
+        state.chromeState.runStatus == RobotRunStatus.WAITING_LOADING
+    val viaRunning = state.viaState.runStatus == RobotRunStatus.RUNNING ||
+        state.viaState.runStatus == RobotRunStatus.WAITING_LOADING
+    val anyRunning = chromeRunning || viaRunning
     val igAppInstalled = state.installedApps.instagramLiteInstalled || state.installedApps.instagramFullInstalled
-    val allAppsReady = state.installedApps.chromeInstalled && igAppInstalled
-    val isRunning = state.runStatus == RobotRunStatus.RUNNING ||
-        state.runStatus == RobotRunStatus.WAITING_LOADING
-    val isPaused = state.runStatus == RobotRunStatus.PAUSED
 
     val statusColor by animateColorAsState(
         targetValue = when {
+            state.isServiceKilled -> StopCrimson
             !state.isServiceEnabled -> WaitAmber
-            isRunning -> SignalGreen
-            isPaused -> EmberOrange
+            anyRunning -> SignalGreen
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         label = "status_color"
@@ -103,6 +109,97 @@ fun ConsoleTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Update available banner (24h auto-check)
+        if (state.config.latestUpdateTag.isNotBlank() && state.config.latestUpdateUrl.isNotBlank()) {
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = SignalGreen.copy(alpha = 0.14f)),
+                    border = BorderStroke(1.dp, SignalGreen.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = "Mise à jour",
+                            tint = SignalGreen,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mise à jour ${state.config.latestUpdateTag} disponible",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Tsindrio raha hisintona ny version farany.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { onOpenUpdateUrl(state.config.latestUpdateUrl) },
+                            colors = ButtonDefaults.buttonColors(containerColor = SignalGreen),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("Alaivo")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Accessibility dropped / killed warning card
+        if (state.isServiceKilled) {
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = StopCrimson.copy(alpha = 0.14f)),
+                    border = BorderStroke(1.dp, StopCrimson.copy(alpha = 0.55f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = StopCrimson)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Tapaka ny Accessibilité!",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = StopCrimson
+                            )
+                        }
+                        Text(
+                            text = "Novonoin'ny telefona ny service. Tsindrio ny Accessibilité, atao OFF dia ON indray ny R'Nirina bot, ary araho ny Démarches (Batterie Sans restriction).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onOpenAccessibilitySettings,
+                                colors = ButtonDefaults.buttonColors(containerColor = StopCrimson),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("Réactiver")
+                            }
+                            OutlinedButton(
+                                onClick = onOpenGuideTab,
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("Démarches")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Hero Banner
         item {
             Card(
@@ -114,7 +211,7 @@ fun ConsoleTab(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(126.dp)
+                            .height(118.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_robot_hero),
@@ -127,10 +224,7 @@ fun ConsoleTab(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0x330E1117),
-                                            Color(0xEE161B22)
-                                        )
+                                        colors = listOf(Color(0x330E1117), Color(0xEE161B22))
                                     )
                                 )
                         )
@@ -157,10 +251,10 @@ fun ConsoleTab(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (state.isServiceEnabled) {
-                                            "Firefox + App Instagram • ${state.runStatus.label}"
-                                        } else {
-                                            "Accessibilité requise"
+                                        text = when {
+                                            state.isServiceConnected -> "Chrome + Via • Panneau flottant unique"
+                                            state.isServiceKilled -> "Service arrêté"
+                                            else -> "Accessibilité requise"
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = statusColor
@@ -169,7 +263,7 @@ fun ConsoleTab(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "PR.social Firefox",
+                                text = "PR.social Chrome & Via",
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = Color(0xFFF3F6FC)
                             )
@@ -180,24 +274,12 @@ fun ConsoleTab(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = if (state.isServiceEnabled) {
-                                "Miasa ao amin'ny Firefox (pr.social) sy ny application Instagram (Instagram Lite na Instagram) ihany."
-                            } else {
-                                "Activez falieryzaoahhh FF dans Paramètres > Accessibilité pour afficher le bouton flottant Firefox + App Instagram."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
                         if (state.config.voiceEnabled && state.lastVoiceAnnouncement.isNotBlank()) {
                             Surface(
                                 shape = MaterialTheme.shapes.small,
                                 color = EmberOrange.copy(alpha = 0.12f),
                                 border = BorderStroke(1.dp, EmberOrange.copy(alpha = 0.35f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("voice_announcement_banner")
+                                modifier = Modifier.fillMaxWidth().testTag("voice_announcement_banner")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -213,7 +295,6 @@ fun ConsoleTab(
                                     Text(
                                         text = state.lastVoiceAnnouncement,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -225,33 +306,20 @@ fun ConsoleTab(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            MetricPill("Session", "${state.sessionCompletedTotal}", EmberOrange, Modifier.weight(1f))
+                            MetricPill("Total vérifié", "${state.totalCompleted}", SignalGreen, Modifier.weight(1f))
                             MetricPill(
-                                label = "Session",
-                                value = "${state.sessionCompleted}",
-                                accent = FirefoxOrange,
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricPill(
-                                label = "Total vérifié",
-                                value = "${state.totalCompleted}",
-                                accent = SignalGreen,
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricPill(
-                                label = "Limite",
-                                value = if (state.config.maxTasksPerRun == 0) "∞" else "${state.config.maxTasksPerRun}",
-                                accent = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
+                                "Limite",
+                                if (state.config.maxTasksPerRun == 0) "∞" else "${state.config.maxTasksPerRun}",
+                                MaterialTheme.colorScheme.onSurface,
+                                Modifier.weight(1f)
                             )
                         }
 
                         if (!state.isServiceEnabled) {
                             Button(
                                 onClick = onOpenAccessibilitySettings,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("enable_accessibility_button"),
+                                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("enable_accessibility_button"),
                                 shape = MaterialTheme.shapes.medium,
                                 colors = ButtonDefaults.buttonColors(containerColor = EmberOrange)
                             ) {
@@ -261,266 +329,97 @@ fun ConsoleTab(
                             }
                             OutlinedButton(
                                 onClick = onOpenGuideTab,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("open_guide_button"),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_guide_button"),
                                 shape = MaterialTheme.shapes.medium
                             ) {
                                 Text("Voir les démarches pas à pas")
                             }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Main Control Card (PR.social Firefox + App Instagram)
-        item {
-            val igLabel = when {
-                state.installedApps.instagramLiteInstalled -> "Instagram Lite prêt"
-                state.installedApps.instagramFullInstalled -> "App Instagram prête"
-                else -> "App Instagram tsy hita"
-            }
-            val badgeColor = when (state.runStatus) {
-                RobotRunStatus.RUNNING -> SignalGreen
-                RobotRunStatus.WAITING_LOADING -> WaitAmber
-                RobotRunStatus.PAUSED -> WaitAmber
-                RobotRunStatus.ERROR -> StopCrimson
-                RobotRunStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
-
-            Card(
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(
-                    width = if (isRunning) 1.5.dp else 1.dp,
-                    color = if (isRunning) FirefoxOrange else MaterialTheme.colorScheme.outline
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(FirefoxOrange.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Public,
-                                    contentDescription = "PR.social Firefox",
-                                    tint = FirefoxOrange,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "PR.social Firefox",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Firefox + $igLabel",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = FirefoxOrange.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, FirefoxOrange.copy(alpha = 0.4f))
-                        ) {
-                            Text(
-                                text = "${state.sessionCompleted} ✓",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = FirefoxOrange,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(badgeColor)
-                        )
-                        Text(
-                            text = "${state.runStatus.label} • ${state.statusDetail}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = if (allAppsReady) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                            contentDescription = if (allAppsReady) "Installé" else "Non détecté",
-                            tint = if (allAppsReady) SignalGreen else WaitAmber,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (!isRunning) {
-                            Button(
-                                onClick = onStartOrResume,
-                                enabled = state.isServiceEnabled,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("chrome_robot_start_button"),
-                                shape = MaterialTheme.shapes.medium,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isPaused) SignalGreen else FirefoxOrange
-                                )
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isPaused) "Reprendre" else "Démarrer", maxLines = 1)
-                            }
                         } else {
-                            Button(
-                                onClick = onPause,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("chrome_robot_pause_button"),
-                                shape = MaterialTheme.shapes.medium,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = WaitAmber,
-                                    contentColor = Color(0xFF1F1600)
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pause", maxLines = 1)
+                                Button(
+                                    onClick = onStartAll,
+                                    enabled = state.isServiceConnected,
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("start_all_button"),
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmberOrange)
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Alefa ny 2")
+                                }
+                                OutlinedButton(
+                                    onClick = onStopAll,
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("stop_all_button"),
+                                    shape = MaterialTheme.shapes.medium
+                                ) {
+                                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp), tint = StopCrimson)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Stop daholo")
+                                }
                             }
-                        }
-
-                        if (isRunning || isPaused) {
-                            Button(
-                                onClick = onStop,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("chrome_robot_stop_button"),
-                                shape = MaterialTheme.shapes.medium,
-                                colors = ButtonDefaults.buttonColors(containerColor = StopCrimson)
-                            ) {
-                                Icon(Icons.Rounded.Stop, contentDescription = "Stop", modifier = Modifier.size(18.dp))
-                            }
-                        }
-
-                        FilledTonalButton(
-                            onClick = onOpenChromePrSocial,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("chrome_robot_open_button"),
-                            shape = MaterialTheme.shapes.medium
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = "Ouvrir Firefox",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Firefox", maxLines = 1)
                         }
                     }
                 }
             }
         }
 
-        // 3. Voice Command Button
+        // 2. Chrome (+ Instagram APK) Card
+        item {
+            BotControlCard(
+                botState = state.chromeState,
+                subtitle = when {
+                    !state.installedApps.chromeInstalled -> "Chrome tsy hita"
+                    state.installedApps.instagramLiteInstalled -> "Chrome + Instagram Lite"
+                    state.installedApps.instagramFullInstalled -> "Chrome + App Instagram"
+                    else -> "Chrome (App IG tsy hita)"
+                },
+                allReady = state.installedApps.chromeInstalled && igAppInstalled,
+                accentColor = ChromeBlue,
+                isServiceConnected = state.isServiceConnected,
+                openButtonLabel = "Chrome",
+                tagPrefix = "chrome",
+                onStartOrResume = { onStartOrResume(BotTarget.CHROME) },
+                onPause = { onPause(BotTarget.CHROME) },
+                onStop = { onStop(BotTarget.CHROME) },
+                onOpenBrowser = onOpenChromePrSocial
+            )
+        }
+
+        // 3. Via Browser (IG Web ONLY) Card
+        item {
+            BotControlCard(
+                botState = state.viaState,
+                subtitle = if (state.installedApps.viaInstalled) {
+                    "Via Browser (IG Web anatiny iany)"
+                } else {
+                    "Via Browser tsy hita"
+                },
+                allReady = state.installedApps.viaInstalled,
+                accentColor = ViaEmerald,
+                isServiceConnected = state.isServiceConnected,
+                openButtonLabel = "Via",
+                tagPrefix = "via",
+                onStartOrResume = { onStartOrResume(BotTarget.VIA) },
+                onPause = { onPause(BotTarget.VIA) },
+                onStop = { onStop(BotTarget.VIA) },
+                onOpenBrowser = onOpenViaPrSocial
+            )
+        }
+
+        // 4. Voice Command Button
         if (state.isServiceEnabled) {
             item {
                 OutlinedButton(
                     onClick = onOpenVoiceCommand,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("voice_command_button"),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("voice_command_button"),
                     shape = MaterialTheme.shapes.medium
                 ) {
                     Icon(Icons.Rounded.Mic, contentDescription = null, tint = EmberOrange)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Baiko @ Feo (Commande vocale)")
-                }
-            }
-        }
-
-        // 4. Compact Pipeline Summary
-        item {
-            Card(
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.SmartToy,
-                            contentDescription = null,
-                            tint = EmberOrange,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Fomba fiasany (Firefox + App IG)",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                    Text(
-                        text = "Rehefa manokatra lien Instagram avy ao amin'ny Firefox izy dia miditra ao amin'ny application Instagram (tadidiny ny @username), manao Suivre na J'adore, dia miverina ao amin'ny Firefox.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val activeStep = if (isRunning) state.currentStep else WorkflowStep.IDLE
-                    val steps = listOf(
-                        WorkflowStep.SELECT_TASK to "Tsindry « Abonnement / J'aime » (tsisy Commentaire)",
-                        WorkflowStep.OPEN_INSTAGRAM to "Sokafany ao amin'ny App Instagram",
-                        WorkflowStep.WAIT_AND_SUIVRE to "Hamarino @username dia Suivre / J'adore",
-                        WorkflowStep.RETURN_TO_CHROME to "Miverina ao amin'ny Firefox",
-                        WorkflowStep.TAP_VERIFIER to "Vérifier sy Tâche suivante"
-                    )
-                    steps.forEach { (step, desc) ->
-                        PipelineStepRow(
-                            number = step.stepNumber,
-                            title = step.label,
-                            description = desc,
-                            isActive = activeStep == step && isRunning
-                        )
-                    }
+                    Text("Baiko @ Feo (Chrome / Via / Les 2)")
                 }
             }
         }
@@ -532,15 +431,9 @@ fun ConsoleTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Journal en direct",
-                    style = MaterialTheme.typography.titleMedium
-                )
+                Text("Journal en direct", style = MaterialTheme.typography.titleMedium)
                 if (state.logs.isNotEmpty()) {
-                    IconButton(
-                        onClick = onClearLogs,
-                        modifier = Modifier.testTag("clear_logs_button")
-                    ) {
+                    IconButton(onClick = onClearLogs, modifier = Modifier.testTag("clear_logs_button")) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteSweep,
                             contentDescription = "Effacer le journal",
@@ -559,17 +452,15 @@ fun ConsoleTab(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "Aucune action enregistrée. Sokafy pr.social ao amin'ny Firefox dia tsindrio Démarrer.",
+                        text = "Aucune action enregistrée. Sokafy pr.social ao amin'ny Chrome na Via Browser dia tsindrio Démarrer.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
+                        modifier = Modifier.fillMaxWidth().padding(16.dp)
                     )
                 }
             }
         } else {
-            items(state.logs.take(18), key = { it.id }) { entry ->
+            items(state.logs.take(20), key = { it.id }) { entry ->
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = if (entry.isError) StopCrimson.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
@@ -579,9 +470,7 @@ fun ConsoleTab(
                     )
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -603,6 +492,181 @@ fun ConsoleTab(
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun BotControlCard(
+    botState: BotRuntimeState,
+    subtitle: String,
+    allReady: Boolean,
+    accentColor: Color,
+    isServiceConnected: Boolean,
+    openButtonLabel: String,
+    tagPrefix: String,
+    onStartOrResume: () -> Unit,
+    onPause: () -> Unit,
+    onStop: () -> Unit,
+    onOpenBrowser: () -> Unit
+) {
+    val isRunning = botState.runStatus == RobotRunStatus.RUNNING ||
+        botState.runStatus == RobotRunStatus.WAITING_LOADING
+    val isPaused = botState.runStatus == RobotRunStatus.PAUSED
+    val badgeColor = when (botState.runStatus) {
+        RobotRunStatus.RUNNING -> SignalGreen
+        RobotRunStatus.WAITING_LOADING -> WaitAmber
+        RobotRunStatus.PAUSED -> WaitAmber
+        RobotRunStatus.ERROR -> StopCrimson
+        RobotRunStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = if (isRunning) 1.5.dp else 1.dp,
+            color = if (isRunning) accentColor else MaterialTheme.colorScheme.outline
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accentColor.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = botState.target.displayLabel,
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = botState.target.displayLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = accentColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
+                ) {
+                    Text(
+                        text = "${botState.sessionCompleted} ✓",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(badgeColor))
+                Text(
+                    text = "${botState.runStatus.label} • ${botState.statusDetail}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (allReady) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                    contentDescription = if (allReady) "Installé" else "Non détecté",
+                    tint = if (allReady) SignalGreen else WaitAmber,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!isRunning) {
+                    Button(
+                        onClick = onStartOrResume,
+                        enabled = isServiceConnected,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("${tagPrefix}_robot_start_button"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isPaused) SignalGreen else accentColor
+                        )
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (isPaused) "Reprendre" else "Démarrer", maxLines = 1)
+                    }
+                } else {
+                    Button(
+                        onClick = onPause,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("${tagPrefix}_robot_pause_button"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = WaitAmber,
+                            contentColor = Color(0xFF1F1600)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Pause", maxLines = 1)
+                    }
+                }
+
+                if (isRunning || isPaused) {
+                    Button(
+                        onClick = onStop,
+                        modifier = Modifier.height(48.dp).testTag("${tagPrefix}_robot_stop_button"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(containerColor = StopCrimson)
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = "Stop", modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                FilledTonalButton(
+                    onClick = onOpenBrowser,
+                    modifier = Modifier.height(48.dp).testTag("${tagPrefix}_robot_open_button"),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "Ouvrir $openButtonLabel",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(openButtonLabel, maxLines = 1)
+                }
+            }
+        }
     }
 }
 
@@ -631,54 +695,6 @@ private fun MetricPill(
                 text = value,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = accent
-            )
-        }
-    }
-}
-
-@Composable
-private fun PipelineStepRow(
-    number: Int,
-    title: String,
-    description: String,
-    isActive: Boolean
-) {
-    val bg = if (isActive) EmberOrange.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    val borderColor = if (isActive) EmberOrange else Color.Transparent
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(bg)
-            .border(1.dp, borderColor, MaterialTheme.shapes.small)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(if (isActive) EmberOrange else MaterialTheme.colorScheme.outline),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "$number",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (isActive) EmberOrange else MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

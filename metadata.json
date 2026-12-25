@@ -1,6 +1,6 @@
 {
-  "name": "falieryzaoahhh FF",
-  "description": "Robot automatisation Android autonome avec détection d'écran et contrôle flottant pour pr.social sur Firefox et l'application Instagram (Instagram Lite / Instagram).",
+  "name": "R'Nirina bot",
+  "description": "Robot automatisation Android combinant PR.social Chrome (+ App Instagram) et PR.social Via Browser (Instagram Web intégré) avec panneau flottant unique et vérification automatique des mises à jour.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

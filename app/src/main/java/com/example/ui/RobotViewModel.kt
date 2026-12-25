@@ -10,15 +10,15 @@ import android.provider.Settings
 import android.text.TextUtils
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.automation.BotRuntimeState
+import com.example.automation.BotTarget
 import com.example.automation.RobotAccessibilityService
 import com.example.automation.RobotCommand
 import com.example.automation.RobotLogEntry
-import com.example.automation.RobotRunStatus
 import com.example.automation.RobotStateStore
 import com.example.automation.RobotVoiceEngine
-import com.example.automation.WorkflowStep
+import com.example.data.AppUpdateChecker
 import com.example.data.BrokenLinkAction
-import com.example.data.BrowserProfileMode
 import com.example.data.ReturnToChromeMode
 import com.example.data.RobotConfig
 import com.example.data.RobotPreferencesRepository
@@ -26,53 +26,65 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class InstalledAppsStatus(
     val chromeInstalled: Boolean = false,
+    val viaInstalled: Boolean = false,
     val instagramLiteInstalled: Boolean = false,
     val instagramFullInstalled: Boolean = false
 )
 
+data class UpdateUiStatus(
+    val isChecking: Boolean = false,
+    val message: String = ""
+)
+
 data class RobotDashboardUiState(
-    val isServiceEnabled: Boolean = false,
-    val runStatus: RobotRunStatus = RobotRunStatus.IDLE,
-    val currentStep: WorkflowStep = WorkflowStep.IDLE,
-    val statusDetail: String = "Prêt — Firefox + App Instagram",
+    val isServiceConnected: Boolean = false,
+    val isServiceEnabledInSettings: Boolean = false,
+    val chromeState: BotRuntimeState = BotRuntimeState(BotTarget.CHROME),
+    val viaState: BotRuntimeState = BotRuntimeState(BotTarget.VIA),
     val lastVoiceAnnouncement: String = "",
-    val sessionCompleted: Int = 0,
     val totalCompleted: Int = 0,
     val config: RobotConfig = RobotConfig(),
     val logs: List<RobotLogEntry> = emptyList(),
-    val installedApps: InstalledAppsStatus = InstalledAppsStatus()
-)
+    val installedApps: InstalledAppsStatus = InstalledAppsStatus(),
+    val updateStatus: UpdateUiStatus = UpdateUiStatus()
+) {
+    val isServiceEnabled: Boolean get() = isServiceConnected || isServiceEnabledInSettings
+    val isServiceKilled: Boolean get() = isServiceEnabledInSettings && !isServiceConnected
+    val sessionCompletedTotal: Int get() = chromeState.sessionCompleted + viaState.sessionCompleted
+}
 
 class RobotViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = RobotPreferencesRepository(application.applicationContext)
     private val systemAccessibilityEnabled = MutableStateFlow(false)
     private val installedAppsState = MutableStateFlow(InstalledAppsStatus())
+    private val updateUiStatus = MutableStateFlow(UpdateUiStatus())
     private var previewVoiceEngine: RobotVoiceEngine? = null
 
-    private val runtimeFlow = combine(
+    private val botsFlow = combine(
         RobotStateStore.isServiceConnected,
         systemAccessibilityEnabled,
-        RobotStateStore.runStatus,
-        RobotStateStore.currentStep,
-        RobotStateStore.statusDetail
-    ) { connected, sysEnabled, status, step, detail ->
+        RobotStateStore.chromeState,
+        RobotStateStore.viaState,
+        updateUiStatus
+    ) { connected, sysEnabled, chrome, via, upd ->
         RuntimeSnapshot(
-            isEnabled = connected || sysEnabled,
-            status = status,
-            step = step,
-            detail = detail
+            isConnected = connected,
+            isEnabledInSettings = sysEnabled,
+            chrome = chrome,
+            via = via,
+            updateStatus = upd
         )
     }
 
     val uiState: StateFlow<RobotDashboardUiState> = combine(
-        runtimeFlow,
-        RobotStateStore.sessionCompletedCount,
+        botsFlow,
         repository.totalCompletedTasksFlow,
         repository.configFlow,
         RobotStateStore.logs,
@@ -80,25 +92,24 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         RobotStateStore.lastVoiceAnnouncement
     ) { values ->
         val runtime = values[0] as RuntimeSnapshot
-        val sessionCount = values[1] as Int
-        val totalCount = values[2] as Int
-        val config = values[3] as RobotConfig
+        val totalCount = values[1] as Int
+        val config = values[2] as RobotConfig
         @Suppress("UNCHECKED_CAST")
-        val logs = values[4] as List<RobotLogEntry>
-        val apps = values[5] as InstalledAppsStatus
-        val lastAnnouncement = values[6] as String
+        val logs = values[3] as List<RobotLogEntry>
+        val apps = values[4] as InstalledAppsStatus
+        val lastAnnouncement = values[5] as String
 
         RobotDashboardUiState(
-            isServiceEnabled = runtime.isEnabled,
-            runStatus = runtime.status,
-            currentStep = runtime.step,
-            statusDetail = runtime.detail,
+            isServiceConnected = runtime.isConnected,
+            isServiceEnabledInSettings = runtime.isEnabledInSettings,
+            chromeState = runtime.chrome,
+            viaState = runtime.via,
             lastVoiceAnnouncement = lastAnnouncement,
-            sessionCompleted = sessionCount,
             totalCompleted = totalCount,
             config = config,
             logs = logs,
-            installedApps = apps
+            installedApps = apps,
+            updateStatus = runtime.updateStatus
         )
     }.stateIn(
         scope = viewModelScope,
@@ -108,45 +119,80 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshSystemStatus()
+        viewModelScope.launch {
+            val cfg = repository.configFlow.first()
+            if (cfg.autoUpdateCheckEnabled && AppUpdateChecker.isDue(cfg.lastUpdateCheckMs)) {
+                runUpdateCheck(cfg.updateRepoPath)
+            }
+        }
     }
 
     fun refreshSystemStatus() {
         val ctx = getApplication<Application>()
         systemAccessibilityEnabled.value = isAccessibilityServiceEnabledInSettings(ctx)
         installedAppsState.value = InstalledAppsStatus(
-            chromeInstalled = isPackageInstalled(ctx, "org.mozilla.firefox") ||
-                isPackageInstalled(ctx, "org.mozilla.fenix") ||
-                isPackageInstalled(ctx, "org.mozilla.firefox_beta") ||
-                isPackageInstalled(ctx, "org.mozilla.focus") ||
-                isPackageInstalled(ctx, "org.mozilla.fennec_fdroid"),
+            chromeInstalled = isPackageInstalled(ctx, "com.android.chrome") ||
+                isPackageInstalled(ctx, "com.chrome.beta") ||
+                isPackageInstalled(ctx, "com.chrome.dev"),
+            viaInstalled = isPackageInstalled(ctx, "mark.via.gp") ||
+                isPackageInstalled(ctx, "mark.via"),
             instagramLiteInstalled = isPackageInstalled(ctx, "com.instagram.lite"),
             instagramFullInstalled = isPackageInstalled(ctx, "com.instagram.android")
         )
     }
 
-    fun startOrResume() {
-        RobotStateStore.sendCommand(RobotCommand.StartOrResume)
+    fun startOrResume(target: BotTarget) {
+        RobotStateStore.sendCommand(RobotCommand.StartOrResume(target))
     }
 
-    fun pause() {
-        RobotStateStore.sendCommand(RobotCommand.Pause)
+    fun pause(target: BotTarget) {
+        RobotStateStore.sendCommand(RobotCommand.Pause(target))
     }
 
-    fun stop() {
-        RobotStateStore.sendCommand(RobotCommand.Stop)
+    fun stop(target: BotTarget) {
+        RobotStateStore.sendCommand(RobotCommand.Stop(target))
+    }
+
+    fun startAll() {
+        RobotStateStore.sendCommand(RobotCommand.StartAll)
+    }
+
+    fun stopAll() {
+        RobotStateStore.sendCommand(RobotCommand.StopAll)
     }
 
     fun clearLogs() {
         RobotStateStore.clearLogs()
     }
 
+    fun checkForUpdatesNow() {
+        viewModelScope.launch {
+            val cfg = repository.configFlow.first()
+            runUpdateCheck(cfg.updateRepoPath)
+        }
+    }
+
+    private suspend fun runUpdateCheck(repoPath: String) {
+        updateUiStatus.value = UpdateUiStatus(isChecking = true, message = "Fanamarinana mise à jour…")
+        val result = AppUpdateChecker.checkGitHubUpdate(repoPath)
+        val now = System.currentTimeMillis()
+        repository.updateConfig {
+            it.copy(
+                lastUpdateCheckMs = now,
+                latestUpdateTag = if (result.hasNewerVersion) result.latestTag else "",
+                latestUpdateUrl = result.downloadUrl
+            )
+        }
+        updateUiStatus.value = UpdateUiStatus(isChecking = false, message = result.statusMessage)
+    }
+
     fun updateMinDelay(ms: Long) {
         viewModelScope.launch {
             repository.updateConfig { cfg ->
-                val clampedMin = ms.coerceIn(400L, 4000L)
+                val clampedMin = ms.coerceIn(300L, 4000L)
                 cfg.copy(
                     minHumanDelayMs = clampedMin,
-                    maxHumanDelayMs = maxOf(cfg.maxHumanDelayMs, clampedMin + 300L)
+                    maxHumanDelayMs = maxOf(cfg.maxHumanDelayMs, clampedMin + 200L)
                 )
             }
         }
@@ -162,7 +208,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateFollowSettleDelay(ms: Long) {
         viewModelScope.launch {
-            repository.updateConfig { it.copy(followSettleDelayMs = ms.coerceIn(1000L, 6000L)) }
+            repository.updateConfig { it.copy(followSettleDelayMs = ms.coerceIn(800L, 6000L)) }
         }
     }
 
@@ -175,12 +221,6 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     fun updateMaxTasksPerRun(count: Int) {
         viewModelScope.launch {
             repository.updateConfig { it.copy(maxTasksPerRun = count.coerceAtLeast(0)) }
-        }
-    }
-
-    fun updateBrowserProfileMode(mode: BrowserProfileMode) {
-        viewModelScope.launch {
-            repository.updateConfig { it.copy(browserProfileMode = mode) }
         }
     }
 
@@ -217,6 +257,18 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateAutoUpdateEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateConfig { it.copy(autoUpdateCheckEnabled = enabled) }
+        }
+    }
+
+    fun updateRepoPath(path: String) {
+        viewModelScope.launch {
+            repository.updateConfig { it.copy(updateRepoPath = path.take(80)) }
+        }
+    }
+
     fun openVoiceCommandDialog(context: Context) {
         val intent = Intent(context, VoiceCommandActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -228,10 +280,9 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         val engine = previewVoiceEngine ?: RobotVoiceEngine(context.applicationContext).also {
             previewVoiceEngine = it
         }
-        val activeName = uiState.value.config.userDisplayName.trim().ifBlank { "R'Nirina Marcel" }
         engine.isVoiceEnabled = true
         engine.speak(
-            text = "$activeName a créé cette application, et elle n'est pas à vendre.",
+            text = "Tsy azo atao ny mivarotra anito apk ito fa manimba bot ny mizara azy",
             dedupWindowMs = 200L
         )
     }
@@ -258,13 +309,21 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPrSocialInChrome(context: Context) {
-        val targetPackages = listOf(
-            "org.mozilla.firefox",
-            "org.mozilla.fenix",
-            "org.mozilla.firefox_beta",
-            "org.mozilla.focus",
-            "org.mozilla.fennec_fdroid"
-        )
+        openPrSocialInPackages(context, listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev"))
+    }
+
+    fun openPrSocialInVia(context: Context) {
+        openPrSocialInPackages(context, listOf("mark.via.gp", "mark.via"))
+    }
+
+    fun openExternalUrl(context: Context, url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    private fun openPrSocialInPackages(context: Context, targetPackages: List<String>) {
         for (pkg in targetPackages) {
             val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://pr.social/tasks")).apply {
                 setPackage(pkg)
@@ -307,9 +366,10 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private data class RuntimeSnapshot(
-        val isEnabled: Boolean,
-        val status: RobotRunStatus,
-        val step: WorkflowStep,
-        val detail: String
+        val isConnected: Boolean,
+        val isEnabledInSettings: Boolean,
+        val chrome: BotRuntimeState,
+        val via: BotRuntimeState,
+        val updateStatus: UpdateUiStatus
     )
 }
