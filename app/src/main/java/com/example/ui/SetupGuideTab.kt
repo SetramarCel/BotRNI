@@ -206,7 +206,7 @@ fun SetupGuideTab(
                 title = "Feo R'Nirina bot & Baiko @ Feo",
                 done = false,
                 instructions = listOf(
-                    "Isaky ny manomboka sy isaky ny 3 minitra izy no miteny : « Tsy azo atao ny mivarotra anito apk ito fa manimba bot ny mizara azy »",
+                    "Isaky ny manomboka sy isaky ny 3 minitra izy no miteny : « Il est interdit de vendre cet APK, car le partager endommage le bot. »",
                     "Tsindrio « 🎙 » eo amin'ny panneau flottant mba hibaiko amin'ny feo.",
                     "Baiko : « Alefa Chrome », « Stop Chrome », « Alefa Via », « Stop Via », « Alefa daholo », « Stop daholo », « Actualiser », « Midina », « Miverena »."
                 )

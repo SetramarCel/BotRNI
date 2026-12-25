@@ -215,7 +215,7 @@ fun TimingSettingsTab(
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text("Feo fampidirana (averina isaky ny 3 min)", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "« Tsy azo atao ny mivarotra anito apk ito fa manimba bot ny mizara azy »",
+                                text = "« Il est interdit de vendre cet APK, car le partager endommage le bot. »",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

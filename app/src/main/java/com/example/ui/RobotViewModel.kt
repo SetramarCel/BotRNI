@@ -135,7 +135,8 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                 isPackageInstalled(ctx, "com.chrome.beta") ||
                 isPackageInstalled(ctx, "com.chrome.dev"),
             viaInstalled = isPackageInstalled(ctx, "mark.via.gp") ||
-                isPackageInstalled(ctx, "mark.via"),
+                isPackageInstalled(ctx, "mark.via") ||
+                isPackageInstalled(ctx, "mark.via.pro"),
             instagramLiteInstalled = isPackageInstalled(ctx, "com.instagram.lite"),
             instagramFullInstalled = isPackageInstalled(ctx, "com.instagram.android")
         )
@@ -282,7 +283,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         }
         engine.isVoiceEnabled = true
         engine.speak(
-            text = "Tsy azo atao ny mivarotra anito apk ito fa manimba bot ny mizara azy",
+            text = "Il est interdit de vendre cet APK, car le partager endommage le bot.",
             dedupWindowMs = 200L
         )
     }
@@ -309,11 +310,22 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPrSocialInChrome(context: Context) {
-        openPrSocialInPackages(context, listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev"))
+        openPrSocialInPackages(
+            context,
+            listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev"),
+            allowDefaultFallback = true
+        )
     }
 
     fun openPrSocialInVia(context: Context) {
-        openPrSocialInPackages(context, listOf("mark.via.gp", "mark.via"))
+        val opened = openPrSocialInPackages(
+            context,
+            listOf("mark.via.gp", "mark.via", "mark.via.pro"),
+            allowDefaultFallback = false
+        )
+        if (!opened) {
+            RobotStateStore.addLog("Via Browser tsy hita — hamarino ny installation Via", isError = true)
+        }
     }
 
     fun openExternalUrl(context: Context, url: String) {
@@ -323,18 +335,25 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { context.startActivity(intent) }
     }
 
-    private fun openPrSocialInPackages(context: Context, targetPackages: List<String>) {
+    private fun openPrSocialInPackages(
+        context: Context,
+        targetPackages: List<String>,
+        allowDefaultFallback: Boolean
+    ): Boolean {
         for (pkg in targetPackages) {
             val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://pr.social/tasks")).apply {
                 setPackage(pkg)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            if (runCatching { context.startActivity(urlIntent) }.isSuccess) return
+            if (runCatching { context.startActivity(urlIntent) }.isSuccess) return true
         }
-        val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://pr.social/tasks")).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        if (allowDefaultFallback) {
+            val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://pr.social/tasks")).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            return runCatching { context.startActivity(fallback) }.isSuccess
         }
-        runCatching { context.startActivity(fallback) }
+        return false
     }
 
     private fun isPackageInstalled(context: Context, packageName: String): Boolean {

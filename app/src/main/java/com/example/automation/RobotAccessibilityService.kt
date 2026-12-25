@@ -123,7 +123,7 @@ class RobotAccessibilityService : AccessibilityService() {
         private const val VERIFY_MAX_WAIT_MS = 120_000L
         private const val VERIFY_RETRY_INTERVAL_MS = 6_000L
         private val CHROME_PACKAGES = listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev")
-        private val VIA_PACKAGES = listOf("mark.via.gp", "mark.via")
+        private val VIA_PACKAGES = listOf("mark.via.gp", "mark.via", "mark.via.pro")
     }
 
     private fun sessionOf(target: BotTarget): BotSession =
@@ -541,9 +541,9 @@ class RobotAccessibilityService : AccessibilityService() {
                     return
                 }
             }
-        } else if (justOpenedLink && browserPair == null && isInstagramAppForeground()) {
-            // Via Browser must NEVER work inside Instagram APK — return immediately to Via!
-            RobotStateStore.addLog("Via: tsy mivoaka makany App IG — miverina Via")
+        } else if (justOpenedLink && browserPair == null && (isInstagramAppForeground() || (!chromeSession.isActive && isChromeForeground()))) {
+            // Via Browser must NEVER work inside Instagram APK or Chrome — return immediately to Via!
+            RobotStateStore.addLog("Via: tsy mivoaka makany Chrome/App IG — miverina Via")
             launchBrowser(BotTarget.VIA)
             session.nextEligibleStepAtMs = System.currentTimeMillis() + 500L
             return
@@ -1128,9 +1128,43 @@ class RobotAccessibilityService : AccessibilityService() {
             session.hasVisitedInstagramForCurrentTask = false
         }
 
+        // If we somehow landed on Portefeuille / Tableau de bord / Parrainage / Profil, ALWAYS tap Tâches directly!
+        val onOtherSection = AccessibilityNodeFinder.isOnOtherPrSocialSection(nodes, realW, realH, winBounds)
+        if (onOtherSection && tachesTab != null) {
+            session.soldeTachesCycleCount++
+            RobotStateStore.updateBotState(
+                target = target,
+                status = RobotRunStatus.RUNNING,
+                detail = "Retour Tâches…"
+            )
+            RobotStateStore.addLog("$tag: miverina ao amin'ny Tâches")
+            tapAtPointOrNode(
+                rawX = tachesTab.tapX,
+                rawY = tachesTab.tapY,
+                node = tachesTab.node,
+                preferNodeClickFirst = (session.soldeTachesCycleCount % 2 == 0),
+                pauseOnRepeatedFailure = false
+            )
+            session.waitingSinceMs = System.currentTimeMillis()
+            session.nextEligibleStepAtMs = System.currentTimeMillis() + 650L
+            return
+        }
+
         // Fast refresh immediately when empty state ("no tasks") or after quick scroll check on task list!
-        if ((!modalOpen || elapsedMs >= 2600L) &&
-            (soldeTab != null || tachesTab != null) &&
+        val refreshPageBtn = AccessibilityNodeFinder.findRefreshPageButton(nodes, realH, winBounds)
+        if (!modalOpen && refreshPageBtn != null && (noTasksText || elapsedMs >= 650L)) {
+            session.soldeTachesCycleCount++
+            RobotStateStore.updateBotState(
+                target = target,
+                status = RobotRunStatus.WAITING_LOADING,
+                detail = "Actualisation (#${session.soldeTachesCycleCount})…"
+            )
+            tapSnapshot(refreshPageBtn, preferNodeClickFirst = (session.soldeTachesCycleCount % 2 == 0), pauseOnRepeatedFailure = false)
+            session.scrollAttemptsOnTaskList = 0
+            session.waitingSinceMs = System.currentTimeMillis()
+            session.nextEligibleStepAtMs = System.currentTimeMillis() + 650L
+        } else if ((!modalOpen || elapsedMs >= 2600L) &&
+            (tachesTab != null && (soldeTab != null || onOtherSection)) &&
             (noTasksText || (hasCommentTask && elapsedMs >= 300L) || elapsedMs >= 600L)
         ) {
             session.soldeTachesCycleCount++
@@ -1145,7 +1179,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 screenWidth = realW,
                 screenHeight = realH,
                 density = dm.density,
-                soldeTab = soldeTab,
+                soldeTab = if (onOtherSection) null else soldeTab,
                 tachesTab = tachesTab,
                 preferDomClick = (session.soldeTachesCycleCount % 2 == 0),
                 winBounds = winBounds
@@ -1218,25 +1252,56 @@ class RobotAccessibilityService : AccessibilityService() {
 
         // Strict @username verification before clicking Suivre/S'abonner/Follow OR trusting déjà suivi
         if (targetUsername != null && !targetMatches && !session.igProfileConfirmed) {
-            RobotStateStore.updateBotState(
-                target = target,
-                status = RobotRunStatus.WAITING_LOADING,
-                step = WorkflowStep.WAIT_AND_SUIVRE,
-                detail = "Mitady @$targetUsername (${timeInIgMs / 1000L}s)…"
-            )
-            val waitMsg = "waiting_user_$targetUsername"
-            if (timeInIgMs >= 4000L && session.lastLoggedWaitingMsg != waitMsg) {
-                session.lastLoggedWaitingMsg = waitMsg
-                RobotStateStore.addLog("$surfaceTag: miandry fanamarinana @$targetUsername")
+            val urlNow = AccessibilityNodeFinder.getBrowserUrlBarText(nodes, screenHeight, winBounds)
+            val urlUsername = AccessibilityNodeFinder.extractUsernameFromInstagramUrl(urlNow)
+            val definiteWrongUser = urlUsername != null && !urlUsername.equals(targetUsername, ignoreCase = true)
+            if (definiteWrongUser && timeInIgMs >= 2200L) {
+                RobotStateStore.addLog("$surfaceTag: diso profil (@$urlUsername != @$targetUsername) — miverina", isError = true)
+                finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
+                return true
             }
-            session.nextEligibleStepAtMs = System.currentTimeMillis() + 180L
-            return true
+
+            // If split-screen or desktop view hides the @username header, gently scroll to reveal it
+            val profileHeaderVisible = AccessibilityNodeFinder.isInstagramProfileHeaderVisible(nodes)
+            val followOrFollowingVisible =
+                AccessibilityNodeFinder.findInstagramFollowButton(nodes, screenWidth, screenHeight, winBounds) != null ||
+                    AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(nodes, screenWidth, screenHeight, winBounds)
+
+            if (!definiteWrongUser && timeInIgMs >= 4500L && (followOrFollowingVisible || profileHeaderVisible)) {
+                session.igProfileConfirmed = true
+                RobotStateStore.addLog("$surfaceTag: tsy voavaky @$targetUsername — mandray profil eo anoloana")
+            } else if (timeInIgMs >= 14_000L) {
+                RobotStateStore.addLog("$surfaceTag: niandry 14s @$targetUsername — miverina", isError = true)
+                finishInstagramVisit(session, screenWidth, screenHeight, fromInstagramApp)
+                return true
+            } else {
+                if (timeInIgMs >= 1800L && session.igScrollAttempts < 2 && !followOrFollowingVisible) {
+                    session.igScrollAttempts++
+                    val swipeUpToTop = (session.igScrollAttempts == 1)
+                    val sY = if (swipeUpToTop) 0.28f else 0.72f
+                    val eY = if (swipeUpToTop) 0.78f else 0.30f
+                    performVerticalSwipe(screenWidth, screenHeight, sY, eY, 240L, winBounds, xFraction = 0.50f)
+                }
+                RobotStateStore.updateBotState(
+                    target = target,
+                    status = RobotRunStatus.WAITING_LOADING,
+                    step = WorkflowStep.WAIT_AND_SUIVRE,
+                    detail = "Mitady @$targetUsername (${timeInIgMs / 1000L}s)…"
+                )
+                val waitMsg = "waiting_user_$targetUsername"
+                if (timeInIgMs >= 3000L && session.lastLoggedWaitingMsg != waitMsg) {
+                    session.lastLoggedWaitingMsg = waitMsg
+                    RobotStateStore.addLog("$surfaceTag: miandry fanamarinana @$targetUsername")
+                }
+                session.nextEligibleStepAtMs = System.currentTimeMillis() + 220L
+                return true
+            }
         }
 
         // If ALREADY followed -> do NOT tap anything on Instagram! Return straight to site, wait 2s, then Vérifier!
         if (AccessibilityNodeFinder.isAlreadyFollowingOnInstagram(nodes, screenWidth, screenHeight, winBounds)) {
             val safeToTrust = (targetUsername != null && (targetMatches || session.igProfileConfirmed)) ||
-                (targetUsername == null && timeInIgMs >= 1800L)
+                (targetUsername == null && timeInIgMs >= 1400L)
             if (!safeToTrust) return false
 
             RobotStateStore.addLog("$surfaceTag: efa voasuivre" + (targetUsername?.let { " (@$it)" } ?: "") + " — retour direct")
@@ -1244,7 +1309,7 @@ class RobotAccessibilityService : AccessibilityService() {
             return true
         }
 
-        val profileSettled = targetMatches || session.igProfileConfirmed || timeInIgMs >= 650L
+        val profileSettled = targetMatches || session.igProfileConfirmed || timeInIgMs >= 550L
         val followBtn = AccessibilityNodeFinder.findInstagramFollowButton(nodes, screenWidth, screenHeight, winBounds)
         if (followBtn != null) {
             if (!profileSettled) return false
@@ -1258,7 +1323,10 @@ class RobotAccessibilityService : AccessibilityService() {
             )
             RobotStateStore.addLog("$surfaceTag: clic $label" + (targetUsername?.let { " (@$it)" } ?: ""))
 
-            tapSnapshot(followBtn)
+            val firstTapOk = tapSnapshot(followBtn)
+            if (!firstTapOk) {
+                RobotStateStore.addLog("$surfaceTag: clic $label tsy nandeha — andramana indray", isError = true)
+            }
             waitWithPauseSupport(session, currentConfig.followSettleDelayMs.coerceIn(650L, 1600L))
             if (!session.isActive) return true
 
@@ -1560,7 +1628,8 @@ class RobotAccessibilityService : AccessibilityService() {
         }
 
         val navLabel = soldeTab?.combinedLabel?.ifBlank { "Portefeuille" } ?: "Tâches"
-        if (soldeTab != null) {
+        // Never leave Tâches for Portefeuille unless we also have a verified Tâches button to come right back!
+        if (soldeTab != null && tachesTab != null) {
             if (session.soldeTachesCycleCount == 1 || session.soldeTachesCycleCount % 5 == 0) {
                 RobotStateStore.addLog("${session.target.shortLabel}: actualisation $navLabel ↔ Tâches")
             }
@@ -1571,34 +1640,46 @@ class RobotAccessibilityService : AccessibilityService() {
                 preferNodeClickFirst = preferDomClick,
                 pauseOnRepeatedFailure = false
             )
-            waitWithPauseSupport(session, 360L)
+            waitWithPauseSupport(session, 480L)
             if (!session.isActive) return
         }
 
-        val (afterRoot, afterBounds) = findBrowserWindow(session.target) ?: return
-        val afterNodes = collectSmartNodes(afterRoot, screenWidth, screenHeight, afterBounds)
-        val freshTaches = AccessibilityNodeFinder.findPrSocialBottomTab(afterNodes, "taches", screenHeight, screenWidth, afterBounds)
-        if (freshTaches != null) {
-            tapAtPointOrNode(
-                rawX = freshTaches.tapX,
-                rawY = computeNavTapY(freshTaches),
-                node = freshTaches.node,
-                preferNodeClickFirst = preferDomClick,
-                pauseOnRepeatedFailure = false
-            )
-            session.nextEligibleStepAtMs = System.currentTimeMillis() + 650L
-        } else if (tachesTab != null) {
-            tapAtPointOrNode(
-                rawX = tachesTab.tapX,
-                rawY = computeNavTapY(tachesTab),
-                node = null,
-                preferNodeClickFirst = false,
-                pauseOnRepeatedFailure = false
-            )
-            session.nextEligibleStepAtMs = System.currentTimeMillis() + 650L
-        } else {
-            refreshPrSocial(session, afterNodes, screenWidth, screenHeight, false, afterBounds)
+        // Verify and retry tapping Tâches so Desktop mode NEVER stays stranded on Portefeuille!
+        for (attempt in 0 until 2) {
+            val (afterRoot, afterBounds) = findBrowserWindow(session.target) ?: return
+            val afterNodes = collectSmartNodes(afterRoot, screenWidth, screenHeight, afterBounds)
+            val freshTaches = AccessibilityNodeFinder.findPrSocialBottomTab(afterNodes, "taches", screenHeight, screenWidth, afterBounds)
+            val useDom = if (attempt == 0) preferDomClick else !preferDomClick
+            if (freshTaches != null) {
+                tapAtPointOrNode(
+                    rawX = freshTaches.tapX,
+                    rawY = computeNavTapY(freshTaches),
+                    node = freshTaches.node,
+                    preferNodeClickFirst = useDom,
+                    pauseOnRepeatedFailure = false
+                )
+            } else if (tachesTab != null) {
+                tapAtPointOrNode(
+                    rawX = tachesTab.tapX,
+                    rawY = computeNavTapY(tachesTab),
+                    node = null,
+                    preferNodeClickFirst = false,
+                    pauseOnRepeatedFailure = false
+                )
+            } else {
+                refreshPrSocial(session, afterNodes, screenWidth, screenHeight, false, afterBounds)
+                return
+            }
+
+            waitWithPauseSupport(session, 520L)
+            if (!session.isActive) return
+            val (verifyRoot, verifyBounds) = findBrowserWindow(session.target) ?: return
+            val verifyNodes = collectSmartNodes(verifyRoot, screenWidth, screenHeight, verifyBounds)
+            if (!AccessibilityNodeFinder.isOnOtherPrSocialSection(verifyNodes, screenWidth, screenHeight, verifyBounds)) {
+                break
+            }
         }
+        session.nextEligibleStepAtMs = System.currentTimeMillis() + 550L
     }
 
     private suspend fun refreshPrSocial(
@@ -1625,12 +1706,15 @@ class RobotAccessibilityService : AccessibilityService() {
 
     private fun handleVoiceActionRequest(request: VoiceActionRequest) {
         serviceScope.launch {
-            val (root, wb) = findBrowserWindow(BotTarget.CHROME)
-                ?: findBrowserWindow(BotTarget.VIA)
-                ?: run {
-                    val (rw, rh) = getRealScreenSize()
-                    rootInActiveWindow to Rect(0, 0, rw, rh)
-                }
+            val preferredWindow = when {
+                viaSession.isActive && !chromeSession.isActive -> findBrowserWindow(BotTarget.VIA)
+                chromeSession.isActive && !viaSession.isActive -> findBrowserWindow(BotTarget.CHROME)
+                else -> findBrowserWindow(BotTarget.CHROME) ?: findBrowserWindow(BotTarget.VIA)
+            }
+            val (root, wb) = preferredWindow ?: run {
+                val (rw, rh) = getRealScreenSize()
+                rootInActiveWindow to Rect(0, 0, rw, rh)
+            }
             when (request) {
                 VoiceActionRequest.GlobalBack -> {
                     val nodes = AccessibilityNodeFinder.collectVisibleNodes(root)
@@ -1664,7 +1748,7 @@ class RobotAccessibilityService : AccessibilityService() {
         if (!force && (now - lastCreatorVoiceSpokenAtMs) < CREATOR_VOICE_REPEAT_INTERVAL_MS) return
         lastCreatorVoiceSpokenAtMs = now
         voiceEngine?.speak(
-            text = "Tsy azo atao ny mivarotra anito apk ito fa manimba bot ny mizara azy",
+            text = "Il est interdit de vendre cet APK, car le partager endommage le bot.",
             dedupWindowMs = if (force) 800L else 60_000L,
             flushCurrent = force
         )
@@ -2028,6 +2112,19 @@ class RobotAccessibilityService : AccessibilityService() {
         }.getOrDefault(false)
     }
 
+    private fun isChromeForeground(): Boolean {
+        val activePkg = runCatching { rootInActiveWindow?.packageName?.toString().orEmpty() }.getOrDefault("")
+        if (isChromePackage(activePkg)) return true
+        return runCatching {
+            windows.orEmpty().any { win ->
+                val pkg = win.root?.packageName?.toString().orEmpty()
+                win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    isChromePackage(pkg) &&
+                    (win.isFocused || win.isActive)
+            }
+        }.getOrDefault(false)
+    }
+
     private fun launchBrowser(target: BotTarget) {
         val packages = if (target == BotTarget.CHROME) CHROME_PACKAGES else VIA_PACKAGES
         for (pkg in packages) {
@@ -2037,6 +2134,7 @@ class RobotAccessibilityService : AccessibilityService() {
                 if (runCatching { startActivity(intent) }.isSuccess) return
             }
         }
+        RobotStateStore.addLog("${target.shortLabel} tsy hita ao amin'ny telefona!", isError = true)
     }
 
     private fun getRealScreenSize(): Pair<Int, Int> {
@@ -2079,6 +2177,6 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     private fun isViaPackage(pkg: String): Boolean {
-        return pkg in VIA_PACKAGES
+        return pkg in VIA_PACKAGES || pkg.startsWith("mark.via")
     }
 }
