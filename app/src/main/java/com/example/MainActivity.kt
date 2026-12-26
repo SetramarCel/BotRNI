@@ -4,27 +4,20 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
-import com.example.ui.ClickBotApp
-import com.example.ui.RobotViewModel
-import com.example.ui.theme.ClickBotTheme
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.AsabyrnimadaApp
+import com.example.ui.MainViewModel
+import com.example.ui.theme.AsabyrnimadaTheme
 
 class MainActivity : ComponentActivity() {
-
-    private val viewModel: RobotViewModel by viewModels()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            ClickBotTheme {
-                ClickBotApp(viewModel = viewModel)
+            AsabyrnimadaTheme {
+                val vm: MainViewModel = viewModel()
+                AsabyrnimadaApp(viewModel = vm)
             }
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        viewModel.refreshSystemStatus()
     }
 }

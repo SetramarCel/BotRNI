@@ -1,6 +1,6 @@
 {
-  "name": "R'Nirina bot",
-  "description": "Robot automatisation Android combinant PR.social Chrome (+ App Instagram) et PR.social Via Browser (Instagram Web intégré) avec panneau flottant unique et vérification automatique des mises à jour.",
+  "name": "Asabyrnimada",
+  "description": "Bot Android double écran (version ordinateur) pour PR.social sur Chrome et Via Browser avec Instagram Web intégré, contrôle flottant indépendant, actualisation Classement ↔ Tâches et respect des pauses de sécurité.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

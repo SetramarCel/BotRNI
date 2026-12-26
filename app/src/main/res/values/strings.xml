@@ -1,21 +1,15 @@
 <resources>
-    <string name="app_name">R\'Nirina bot</string>
-    <string name="accessibility_service_description">R\'Nirina bot lit l\'écran et automatise pr.social sur Chrome (avec Instagram APK) et Via Browser (Instagram Web intégré), avec contrôle flottant unique, attente intelligente des chargements et pauses de sécurité.</string>
-    <string name="accessibility_service_label">R\'Nirina bot</string>
-    <string name="overlay_title">R\'Nirina bot</string>
-    <string name="overlay_start">Démarrer</string>
-    <string name="overlay_resume">Reprendre</string>
-    <string name="overlay_pause">Pause</string>
-    <string name="overlay_stop">Stop</string>
-    <string name="overlay_status_ready">Prêt</string>
-    <string name="overlay_status_running">En cours</string>
-    <string name="overlay_status_waiting">Attente chargement…</string>
-    <string name="overlay_status_paused">En pause</string>
-    <string name="overlay_status_stopped">Arrêté</string>
-    <string name="cd_robot_banner">Illustration du workflow automatisé R\'Nirina bot</string>
-    <string name="cd_play_button">Démarrer le robot</string>
-    <string name="cd_pause_button">Mettre le robot en pause</string>
-    <string name="cd_stop_button">Arrêter le robot</string>
-    <string name="cd_collapse_overlay">Réduire ou agrandir le panneau flottant</string>
-    <string name="cd_drag_handle">Déplacer le panneau flottant</string>
+    <string name="app_name">Asabyrnimada</string>
+    <string name="accessibility_service_label">Asabyrnimada</string>
+    <string name="accessibility_service_description">Asabyrnimada automatise PR.social (version ordinateur) en double écran sur Chrome et Via Browser avec Instagram Web intégré, panneau flottant indépendant et gestion des pauses de sécurité.</string>
+    <string name="overlay_title">Asabyrnimada</string>
+    <string name="cd_hero_banner">Illustration du workflow double écran Asabyrnimada</string>
+    <string name="cd_start_chrome">Démarrer le bot Chrome</string>
+    <string name="cd_pause_chrome">Mettre le bot Chrome en pause</string>
+    <string name="cd_stop_chrome">Arrêter le bot Chrome</string>
+    <string name="cd_start_via">Démarrer le bot Via</string>
+    <string name="cd_pause_via">Mettre le bot Via en pause</string>
+    <string name="cd_stop_via">Arrêter le bot Via</string>
+    <string name="cd_toggle_overlay">Agrandir ou réduire le panneau flottant</string>
+    <string name="cd_drag_overlay">Déplacer le panneau flottant</string>
 </resources>

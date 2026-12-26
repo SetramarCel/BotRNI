@@ -10,77 +10,56 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val DarkColorScheme = darkColorScheme(
-    primary = EmberOrange,
+private val DarkColors = darkColorScheme(
+    primary = BrandOrange,
     onPrimary = Color.White,
-    primaryContainer = EmberOrangeSoft,
-    onPrimaryContainer = Color(0xFFFFB599),
-    secondary = SignalGreen,
-    onSecondary = Color(0xFF052E16),
-    secondaryContainer = SignalGreenSoft,
-    onSecondaryContainer = Color(0xFF86EFAC),
-    tertiary = WaitAmber,
-    onTertiary = Color(0xFF2E1A00),
-    tertiaryContainer = WaitAmberSoft,
-    onTertiaryContainer = Color(0xFFFDE68A),
-    error = StopCrimson,
-    onError = Color.White,
-    errorContainer = StopCrimsonSoft,
-    onErrorContainer = Color(0xFFFCA5A5),
-    background = ObsidianBg,
-    onBackground = TextPrimaryDark,
-    surface = ObsidianSurface,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = ObsidianSurfaceHigh,
-    onSurfaceVariant = TextSecondaryDark,
-    outline = ObsidianBorder,
-    outlineVariant = Color(0xFF232B38)
+    primaryContainer = Color(0xFF431D08),
+    onPrimaryContainer = BrandOrangeLight,
+    secondary = ViaAccent,
+    onSecondary = Color(0xFF022C22),
+    tertiary = ChromeAccent,
+    background = DarkBg,
+    onBackground = Color(0xFFF1F5F9),
+    surface = DarkSurface,
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = DarkSurfaceHigh,
+    onSurfaceVariant = Color(0xFF94A3B8),
+    outline = DarkOutline,
+    error = ErrorRed
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = EmberOrange,
+private val LightColors = lightColorScheme(
+    primary = BrandOrange,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE5D9),
-    onPrimaryContainer = Color(0xFF7A2800),
-    secondary = Color(0xFF16A34A),
+    primaryContainer = Color(0xFFFFEDD5),
+    onPrimaryContainer = BrandOrangeDark,
+    secondary = ViaAccent,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDCFCE7),
-    onSecondaryContainer = Color(0xFF14532D),
-    tertiary = Color(0xFFD97706),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFEF3C7),
-    onTertiaryContainer = Color(0xFF78350F),
-    error = StopCrimson,
-    onError = Color.White,
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF7F1D1D),
+    tertiary = ChromeAccent,
     background = LightBg,
-    onBackground = TextPrimaryLight,
+    onBackground = Color(0xFF0F172A),
     surface = LightSurface,
-    onSurface = TextPrimaryLight,
+    onSurface = Color(0xFF0F172A),
     surfaceVariant = LightSurfaceHigh,
-    onSurfaceVariant = TextSecondaryLight,
-    outline = LightBorder,
-    outlineVariant = Color(0xFFE5EAF2)
+    onSurfaceVariant = Color(0xFF475569),
+    outline = LightOutline,
+    error = ErrorRed
 )
 
-val AppShapes = Shapes(
+private val AppShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    large = RoundedCornerShape(22.dp)
 )
 
 @Composable
-fun ClickBotTheme(
+fun AsabyrnimadaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-
     MaterialTheme(
-        colorScheme = colorScheme,
-        typography = AppTypography,
+        colorScheme = if (darkTheme) DarkColors else LightColors,
+        typography = AsabyrnimadaTypography,
         shapes = AppShapes,
         content = content
     )

@@ -2,30 +2,22 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val ObsidianBg = Color(0xFF0E1117)
-val ObsidianSurface = Color(0xFF161B22)
-val ObsidianSurfaceHigh = Color(0xFF1F2631)
-val ObsidianBorder = Color(0xFF2D3646)
+val BrandOrange = Color(0xFFF97316)
+val BrandOrangeLight = Color(0xFFFDBA74)
+val BrandOrangeDark = Color(0xFFC2410C)
 
-val EmberOrange = Color(0xFFFF6B2C)
-val EmberOrangeSoft = Color(0x33FF6B2C)
-val EmberOrangePressed = Color(0xFFE05519)
+val ChromeAccent = Color(0xFF3B82F6)
+val ViaAccent = Color(0xFF14B8A6)
+val SuccessGreen = Color(0xFF22C55E)
+val WarningAmber = Color(0xFFF59E0B)
+val ErrorRed = Color(0xFFEF4444)
 
-val SignalGreen = Color(0xFF22C55E)
-val SignalGreenSoft = Color(0x2922C55E)
+val DarkBg = Color(0xFF0B1220)
+val DarkSurface = Color(0xFF111B2E)
+val DarkSurfaceHigh = Color(0xFF1A2740)
+val DarkOutline = Color(0xFF2A3B58)
 
-val WaitAmber = Color(0xFFF59E0B)
-val WaitAmberSoft = Color(0x29F59E0B)
-
-val StopCrimson = Color(0xFFEF4444)
-val StopCrimsonSoft = Color(0x29EF4444)
-
-val TextPrimaryDark = Color(0xFFF3F6FC)
-val TextSecondaryDark = Color(0xFF9AA5B8)
-
-val LightBg = Color(0xFFF6F7FB)
+val LightBg = Color(0xFFF8FAFC)
 val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceHigh = Color(0xFFECEFF5)
-val LightBorder = Color(0xFFD9E0EC)
-val TextPrimaryLight = Color(0xFF111827)
-val TextSecondaryLight = Color(0xFF4B5563)
+val LightSurfaceHigh = Color(0xFFF1F5F9)
+val LightOutline = Color(0xFFCBD5E1)

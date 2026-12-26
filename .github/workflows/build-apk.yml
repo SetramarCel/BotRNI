@@ -1,4 +1,4 @@
-name: Build R'Nirina bot APK
+name: Build Asabyrnimada APK
 
 on:
   push:
@@ -40,9 +40,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Upload R'Nirina bot APK
+      - name: Upload Asabyrnimada APK
         uses: actions/upload-artifact@v4
         with:
-          name: RNirina-bot-APK
+          name: Asabyrnimada-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
