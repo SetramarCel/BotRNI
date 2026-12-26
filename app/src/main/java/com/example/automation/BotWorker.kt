@@ -37,6 +37,7 @@ class BotWorker(
     private var igProfileConfirmed = false
     private var igScrollAttempts = 0
     private var taskScrollAttempts = 0
+    private var startTapAttempts = 0
     private var protectionPauseUntilMs = 0L
     private var lastProtectionDisplaySec = -1L
     private var nextStepAtMs = 0L
@@ -101,6 +102,7 @@ class BotWorker(
         igProfileConfirmed = false
         igScrollAttempts = 0
         taskScrollAttempts = 0
+        startTapAttempts = 0
         protectionPauseUntilMs = 0L
         lastProtectionDisplaySec = -1L
         nextStepAtMs = 0L
@@ -328,7 +330,41 @@ class BotWorker(
             return
         }
 
-        // If "En vérification" is displayed with no Verify button, just wait for "Tâche suivante"
+        // 3b. "Commencer · $0.002" panel -> capture @username & task kind, then tap Commencer!
+        // (Checked BEFORE isVerifyingState so modal hint text can never block Commencer!)
+        val startBtn = PrSocialFinder.findStartButton(nodes, wb)
+        if (startBtn != null) {
+            val panelUser = PrSocialFinder.extractPanelUsername(nodes, wb)
+            if (panelUser != null) expectedUsername = panelUser
+            currentTaskKind = PrSocialFinder.extractPanelTaskKind(nodes, wb)
+            hasVisitedInstagram = false
+            returnedToBrowserAtMs = 0L
+            waitedPostReturn = false
+            countedCurrentTask = false
+            val attempt = startTapAttempts
+            startTapAttempts = (startTapAttempts + 1) % 3
+            val allowNodeFirst = (attempt != 1)
+            val forceNodeClick = (attempt == 2)
+            AsabyrnimadaState.updateBot(
+                target = target,
+                status = BotRunStatus.RUNNING,
+                detail = "Commencer ${expectedUsername?.let { "@$it" } ?: ""}".trim(),
+                activeUsername = expectedUsername,
+                activeTaskKind = currentTaskKind
+            )
+            AsabyrnimadaState.log("Commencer ${expectedUsername?.let { "@$it" } ?: ""}".trim(), target)
+            executor.tapNode(
+                snap = startBtn,
+                preferNodeClick = forceNodeClick,
+                allowAutoNodeFirst = allowNodeFirst,
+                explicitWindowBounds = wb
+            )
+            nextStepAtMs = now + cfg.actionIntervalMs + 220L
+            return
+        }
+        startTapAttempts = 0
+
+        // If "En vérification" is displayed with no Verify/Commencer/Link button, just wait for "Tâche suivante"
         if (PrSocialFinder.isVerifyingState(nodes, wb) && nextBtn == null) {
             AsabyrnimadaState.updateBot(
                 target = target,
@@ -372,38 +408,11 @@ class BotWorker(
             return
         }
 
-        // 5. "Commencer · $0.002" panel -> capture @username & task kind, then tap Commencer!
-        val startBtn = PrSocialFinder.findStartButton(nodes, wb)
-        if (startBtn != null) {
-            val panelUser = PrSocialFinder.extractPanelUsername(nodes, wb)
-            if (panelUser != null) expectedUsername = panelUser
-            currentTaskKind = PrSocialFinder.extractPanelTaskKind(nodes, wb)
-            hasVisitedInstagram = false
-            returnedToBrowserAtMs = 0L
-            waitedPostReturn = false
-            countedCurrentTask = false
-            AsabyrnimadaState.updateBot(
-                target = target,
-                status = BotRunStatus.RUNNING,
-                detail = "Commencer ${expectedUsername?.let { "@$it" } ?: ""}".trim(),
-                activeUsername = expectedUsername,
-                activeTaskKind = currentTaskKind
-            )
-            AsabyrnimadaState.log("Commencer ${expectedUsername?.let { "@$it" } ?: ""}".trim(), target)
-            executor.tapNode(startBtn, explicitWindowBounds = wb)
-            nextStepAtMs = now + cfg.actionIntervalMs + 140L
-            return
-        }
-
-        // 6. If on Classement / Portefeuille / another section -> go straight back to Tâches!
+        // 6. If on Portefeuille / Classement / another section -> go straight back to Tâches (verified retry)!
         if (PrSocialFinder.isOnOtherSection(nodes, wb)) {
-            val tachesBtn = PrSocialFinder.findSidebarItem(nodes, "taches", wb)
-            if (tachesBtn != null) {
-                AsabyrnimadaState.updateBot(target = target, status = BotRunStatus.RUNNING, detail = "Retour Tâches…")
-                executor.tapNode(tachesBtn, explicitWindowBounds = wb)
-                nextStepAtMs = now + 450L
-                return
-            }
+            returnToTachesVerified(nodes, wb, savedTachesPoint = null)
+            nextStepAtMs = System.currentTimeMillis() + 360L
+            return
         }
 
         // 7. On Tâches list -> tap first Abonnement sur Instagram or Like sur Instagram row
@@ -428,67 +437,111 @@ class BotWorker(
             return
         }
 
-        // 8. No Instagram task visible -> scroll task list first, then exact Classement ↔ Tâches refresh!
-        if (taskScrollAttempts < 2) {
+        // 8. No Instagram task visible -> scroll task list once, then exact Tâches → Portefeuille → Tâches cycle!
+        if (taskScrollAttempts < 1) {
             taskScrollAttempts++
             AsabyrnimadaState.updateBot(
                 target = target,
                 status = BotRunStatus.RUNNING,
-                detail = "Recherche tâche (scroll $taskScrollAttempts)…"
+                detail = "Recherche tâche abonnement…"
             )
             executor.swipeVertical(wb, 0.78f, 0.30f, 220L, xFrac = 0.56f)
-            nextStepAtMs = now + 380L
+            nextStepAtMs = now + 340L
             return
         }
 
         taskScrollAttempts = 0
-        performClassementRefreshCycle(nodes, wb)
+        performPortefeuilleRefreshCycle(nodes, wb)
     }
 
-    private suspend fun performClassementRefreshCycle(nodes: List<NodeSnap>, wb: Rect) {
-        val classementBtn = PrSocialFinder.findSidebarItem(nodes, "classement", wb)
+    private suspend fun performPortefeuilleRefreshCycle(nodes: List<NodeSnap>, wb: Rect) {
+        val portefeuilleBtn = PrSocialFinder.findSidebarItem(nodes, "portefeuille", wb)
         val tachesBtn = PrSocialFinder.findSidebarItem(nodes, "taches", wb)
+        val savedTachesPoint = tachesBtn?.let { it.cx to it.cy }
+
         AsabyrnimadaState.updateBot(
             target = target,
             status = BotRunStatus.WAITING_LOADING,
-            detail = "Actualisation Classement ↔ Tâches…",
+            detail = "Actualisation Tâches → Portefeuille → Tâches…",
             incRefresh = true
         )
-        AsabyrnimadaState.log("Actualisation Classement ↔ Tâches", target)
+        AsabyrnimadaState.log("Actualisation Tâches → Portefeuille → Tâches", target)
 
-        if (classementBtn != null && tachesBtn != null) {
-            executor.tapNode(classementBtn, explicitWindowBounds = wb)
-            pauseAwareDelay(480L)
-            if (!isActive) return
-
-            // Retry tapping Tâches up to 2x so we NEVER stay stranded on Classement!
+        if (portefeuilleBtn != null && tachesBtn != null) {
+            // Ensure we start from Portefeuille cleanly (try node click or touch if needed)
+            var leftTaches = false
             for (attempt in 0 until 2) {
-                val (afterRoot, afterBounds) = findBrowserWindow() ?: return
-                val afterNodes = ScreenReader.collectSmart(afterRoot, afterBounds)
-                val freshTaches = PrSocialFinder.findSidebarItem(afterNodes, "taches", afterBounds)
-                if (freshTaches != null) {
-                    executor.tapNode(freshTaches, preferNodeClick = (attempt == 1), explicitWindowBounds = afterBounds)
-                } else {
-                    executor.tapPoint(tachesBtn.cx, tachesBtn.cy)
-                }
-                pauseAwareDelay(520L)
+                val (curRoot, curBounds) = findBrowserWindow() ?: return
+                val curNodes = ScreenReader.collectSmart(curRoot, curBounds)
+                val freshPf = PrSocialFinder.findSidebarItem(curNodes, "portefeuille", curBounds) ?: portefeuilleBtn
+                executor.tapNode(
+                    snap = freshPf,
+                    preferNodeClick = (attempt == 1),
+                    allowAutoNodeFirst = (attempt == 0),
+                    explicitWindowBounds = curBounds
+                )
+                pauseAwareDelay(480L)
                 if (!isActive) return
-                val (vRoot, vBounds) = findBrowserWindow() ?: return
-                val vNodes = ScreenReader.collectSmart(vRoot, vBounds)
-                if (!PrSocialFinder.isOnOtherSection(vNodes, vBounds)) break
+                val (chkRoot, chkBounds) = findBrowserWindow() ?: return
+                val chkNodes = ScreenReader.collectSmart(chkRoot, chkBounds)
+                if (PrSocialFinder.isOnOtherSection(chkNodes, chkBounds)) {
+                    leftTaches = true
+                    break
+                }
             }
-            nextStepAtMs = System.currentTimeMillis() + 500L
+            if (!leftTaches) {
+                pauseAwareDelay(200L)
+            }
+
+            // Always return firmly to Tâches (up to 3 verified retries!)
+            val (backRoot, backBounds) = findBrowserWindow() ?: return
+            val backNodes = ScreenReader.collectSmart(backRoot, backBounds)
+            returnToTachesVerified(backNodes, backBounds, savedTachesPoint)
+            nextStepAtMs = System.currentTimeMillis() + 420L
             return
         }
 
-        // Fallback: browser toolbar reload button or pull-to-refresh
+        // Fallback if sidebar is momentarily scrolled out of view: toolbar reload or pull-to-refresh
         val reload = InstagramFinder.findToolbarRefreshButton(nodes, wb)
         if (reload != null) {
             executor.tapNode(reload, preferNodeClick = true, explicitWindowBounds = wb)
         } else {
             executor.swipeVertical(wb, 0.28f, 0.80f, 220L, xFrac = 0.56f)
         }
-        nextStepAtMs = System.currentTimeMillis() + 650L
+        nextStepAtMs = System.currentTimeMillis() + 600L
+    }
+
+    private suspend fun returnToTachesVerified(
+        initialNodes: List<NodeSnap>,
+        initialBounds: Rect,
+        savedTachesPoint: Pair<Int, Int>?
+    ) {
+        AsabyrnimadaState.updateBot(target = target, status = BotRunStatus.RUNNING, detail = "Retour Tâches…")
+        for (attempt in 0 until 3) {
+            val (curRoot, curBounds) = if (attempt == 0) null to initialBounds else (findBrowserWindow() ?: return)
+            val curNodes = if (attempt == 0) initialNodes else ScreenReader.collectSmart(curRoot, curBounds)
+            val freshTaches = PrSocialFinder.findSidebarItem(curNodes, "taches", curBounds)
+            if (freshTaches != null) {
+                executor.tapNode(
+                    snap = freshTaches,
+                    preferNodeClick = (attempt == 2),
+                    allowAutoNodeFirst = (attempt != 1),
+                    explicitWindowBounds = curBounds
+                )
+            } else if (savedTachesPoint != null) {
+                executor.tapPoint(savedTachesPoint.first, savedTachesPoint.second)
+            } else {
+                return
+            }
+
+            pauseAwareDelay(480L)
+            if (!isActive) return
+            val (vRoot, vBounds) = findBrowserWindow() ?: return
+            val vNodes = ScreenReader.collectSmart(vRoot, vBounds)
+            if (!PrSocialFinder.isOnOtherSection(vNodes, vBounds)) {
+                return
+            }
+        }
     }
 
     private suspend fun handleInstagramScreen(

@@ -1,6 +1,6 @@
 {
   "name": "Asabyrnimada",
-  "description": "Bot Android double écran (version ordinateur) pour PR.social sur Chrome et Via Browser avec Instagram Web intégré, contrôle flottant indépendant, actualisation Classement ↔ Tâches et respect des pauses de sécurité.",
+  "description": "Bot Android double écran (version ordinateur) pour PR.social sur Chrome et Via Browser avec Instagram Web intégré, contrôle flottant indépendant, actualisation Tâches ↔ Portefeuille et respect des pauses de sécurité.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

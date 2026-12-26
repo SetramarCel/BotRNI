@@ -292,7 +292,7 @@ private fun HeroCard(
                             color = Color.White
                         )
                         Text(
-                            text = "Chrome + Via indépendants · Classement ↔ Tâches",
+                            text = "Chrome + Via indépendants · Tâches ↔ Portefeuille",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFCBD5E1)
                         )

@@ -44,28 +44,33 @@ object PrSocialFinder {
     /** Finds a left-sidebar navigation item in Desktop PR.social (Light Via & Dark Chrome). */
     fun findSidebarItem(nodes: List<NodeSnap>, itemKey: String, winBounds: Rect): NodeSnap? {
         val target = TextNorm.foldAccents(itemKey)
-        val maxX = winBounds.left + (winBounds.width() * 0.44f).toInt()
-        val minY = winBounds.top + (winBounds.height() * 0.05f).toInt()
-        val maxY = winBounds.top + (winBounds.height() * 0.94f).toInt()
+        val maxX = winBounds.left + (winBounds.width() * 0.45f).toInt()
+        val minY = winBounds.top + (winBounds.height() * 0.04f).toInt()
+        val maxY = winBounds.top + (winBounds.height() * 0.96f).toInt()
+        val maxH = (winBounds.height() * 0.16f).toInt().coerceAtLeast(36)
 
-        val matches = nodes.filter { snap ->
-            if (snap.cx > maxX || snap.cy < minY || snap.cy > maxY) return@filter false
-            if (snap.bounds.width() < 18 || snap.bounds.height() !in 12..(winBounds.height() * 0.14f).toInt()) {
-                return@filter false
-            }
-            val l = TextNorm.foldAccents(snap.label)
-            when (target) {
-                "taches" -> Regex("""^taches(?:\s*\(?\d+\)?)?$""").matches(l)
+        fun matchesItem(raw: String): Boolean {
+            val l = TextNorm.foldAccents(raw)
+            if (l.isEmpty() || l.length > 32) return false
+            return when (target) {
+                "taches" -> Regex("""^taches?(?:[\s·•\-:]*\(?\d+\)?)?$""").matches(l) || l == "tasks"
+                "portefeuille" -> l == "portefeuille" || l == "mon portefeuille" ||
+                    l.startsWith("portefeuille ") || l == "wallet" || l == "solde" || l == "balance"
                 "classement" -> l == "classement" || l == "ranking" || l == "leaderboard"
-                "portefeuille" -> l == "portefeuille" || l == "wallet" || l == "solde"
                 "mes taches" -> l == "mes taches"
                 else -> l == target
             }
         }
+
+        val matches = nodes.filter { snap ->
+            if (snap.cx > maxX || snap.cy < minY || snap.cy > maxY) return@filter false
+            if (snap.bounds.width() < 14 || snap.bounds.height() !in 10..maxH) return@filter false
+            matchesItem(snap.text) || matchesItem(snap.contentDesc) || matchesItem(snap.label)
+        }
         return matches.sortedWith(
             compareBy<NodeSnap>(
+                { it.bounds.left / 24 },
                 { !it.isClickable },
-                { it.bounds.left },
                 { it.area }
             )
         ).firstOrNull()
@@ -280,26 +285,51 @@ object PrSocialFinder {
     }
 
     fun isVerifyingState(nodes: List<NodeSnap>, winBounds: Rect): Boolean {
+        if (findStartButton(nodes, winBounds) != null ||
+            findVerifyButton(nodes, winBounds) != null ||
+            findInstagramLinkNode(nodes, winBounds) != null
+        ) {
+            return false
+        }
         val panel = findPanelBounds(nodes, winBounds)
         return nodes.any { snap ->
             panel.contains(snap.cx, snap.cy) && run {
                 val l = TextNorm.foldAccents(snap.label)
                 l == "en verification" ||
                     l.contains("verification en cours") ||
-                    l.contains("la recompense est ajoutee") ||
-                    l.contains("nous verifions nous-memes") && findVerifyButton(nodes, winBounds) == null
+                    l.contains("la recompense est ajoutee")
             }
         }
     }
 
     fun findStartButton(nodes: List<NodeSnap>, winBounds: Rect): NodeSnap? {
         val panel = findPanelBounds(nodes, winBounds)
+        val maxH = (winBounds.height() * 0.24f).toInt().coerceAtLeast(48)
+
+        fun matchesStart(raw: String): Boolean {
+            val l = TextNorm.foldAccents(raw)
+            if (l.isEmpty() || l.length > 42) return false
+            if (l.startsWith("commencer par") || l.startsWith("commencer a ")) return false
+            return l == "commencer" ||
+                l == "start" ||
+                l.startsWith("commencer ") ||
+                l.startsWith("commencer·") ||
+                l.startsWith("commencer•") ||
+                l.startsWith("commencer-") ||
+                l.startsWith("commencer|") ||
+                l.startsWith("commencer$") ||
+                (l.startsWith("commencer") && l.contains("$")) ||
+                l.startsWith("start ") ||
+                l.startsWith("start·") ||
+                l.startsWith("start•")
+        }
+
         return nodes
             .filter { snap ->
-                panel.contains(snap.cx, snap.cy) && snap.bounds.height() in 18..(winBounds.height() * 0.16f).toInt() && run {
-                    val l = TextNorm.foldAccents(snap.label)
-                    l == "commencer" || l.startsWith("commencer ") || l.startsWith("commencer·") || l == "start"
-                }
+                panel.contains(snap.cx, snap.cy) &&
+                    snap.bounds.width() >= 24 &&
+                    snap.bounds.height() in 10..maxH &&
+                    (matchesStart(snap.text) || matchesStart(snap.contentDesc) || matchesStart(snap.label))
             }
             .sortedWith(compareBy<NodeSnap>({ !it.isClickable }, { it.area }))
             .firstOrNull()
