@@ -38,6 +38,8 @@ class BotWorker(
     private var igScrollAttempts = 0
     private var taskScrollAttempts = 0
     private var startTapAttempts = 0
+    private var rowTapAttempts = 0
+    private var prLoadingStartedAtMs = 0L
     private var protectionPauseUntilMs = 0L
     private var lastProtectionDisplaySec = -1L
     private var nextStepAtMs = 0L
@@ -103,6 +105,8 @@ class BotWorker(
         igScrollAttempts = 0
         taskScrollAttempts = 0
         startTapAttempts = 0
+        rowTapAttempts = 0
+        prLoadingStartedAtMs = 0L
         protectionPauseUntilMs = 0L
         lastProtectionDisplaySec = -1L
         nextStepAtMs = 0L
@@ -190,18 +194,24 @@ class BotWorker(
         val nodes = ScreenReader.collectSmart(root, wb)
         val urlText = InstagramFinder.getUrlBarText(nodes, wb)
 
-        // Check active loading bar
+        // Check active loading bar with a hard 4s cap on PR.social so Chrome NEVER freezes on "Chargement…"
         if (ScreenReader.hasActiveTopLoadingBar(root, wb, density)) {
-            val loadingAge = if (instagramEnteredAtMs > 0L) now - instagramEnteredAtMs else 0L
-            if (loadingAge < cfg.loadingTimeoutSeconds * 1000L) {
-                AsabyrnimadaState.updateBot(
-                    target = target,
-                    status = BotRunStatus.WAITING_LOADING,
-                    detail = "Chargement…"
-                )
-                nextStepAtMs = now + 180L
-                return
+            if (instagramEnteredAtMs > 0L) {
+                if (now - instagramEnteredAtMs < cfg.loadingTimeoutSeconds * 1000L) {
+                    AsabyrnimadaState.updateBot(target = target, status = BotRunStatus.WAITING_LOADING, detail = "Chargement…")
+                    nextStepAtMs = now + 110L
+                    return
+                }
+            } else {
+                if (prLoadingStartedAtMs == 0L) prLoadingStartedAtMs = now
+                if (now - prLoadingStartedAtMs < 3_500L) {
+                    AsabyrnimadaState.updateBot(target = target, status = BotRunStatus.WAITING_LOADING, detail = "Chargement…")
+                    nextStepAtMs = now + 110L
+                    return
+                }
             }
+        } else {
+            prLoadingStartedAtMs = 0L
         }
 
         // Check Instagram Web page inside this browser
@@ -359,7 +369,7 @@ class BotWorker(
                 allowAutoNodeFirst = allowNodeFirst,
                 explicitWindowBounds = wb
             )
-            nextStepAtMs = now + cfg.actionIntervalMs + 220L
+            nextStepAtMs = now + cfg.actionIntervalMs + 80L
             return
         }
         startTapAttempts = 0
@@ -416,9 +426,12 @@ class BotWorker(
         }
 
         // 7. On Tâches list -> tap first Abonnement sur Instagram or Like sur Instagram row
+        // Alternate real touch gesture vs ACTION_CLICK so unfocused split-screen Chrome ALWAYS reacts!
         val rowMatch = PrSocialFinder.findInstagramTaskRow(nodes, wb)
         if (rowMatch != null) {
             taskScrollAttempts = 0
+            val attempt = rowTapAttempts
+            rowTapAttempts = (rowTapAttempts + 1) % 2
             expectedUsername = rowMatch.username
             currentTaskKind = rowMatch.kind
             hasVisitedInstagram = false
@@ -432,10 +445,16 @@ class BotWorker(
                 activeTaskKind = rowMatch.kind
             )
             AsabyrnimadaState.log("Ouvre tâche $tag ${rowMatch.username?.let { "@$it" } ?: ""}".trim(), target)
-            executor.tapNode(rowMatch.node, explicitWindowBounds = wb)
-            nextStepAtMs = now + cfg.actionIntervalMs + 120L
+            executor.tapNode(
+                snap = rowMatch.node,
+                preferNodeClick = (attempt == 1),
+                allowAutoNodeFirst = false,
+                explicitWindowBounds = wb
+            )
+            nextStepAtMs = now + cfg.actionIntervalMs + 60L
             return
         }
+        rowTapAttempts = 0
 
         // 8. No Instagram task visible -> scroll task list once, then exact Tâches → Portefeuille → Tâches cycle!
         if (taskScrollAttempts < 1) {

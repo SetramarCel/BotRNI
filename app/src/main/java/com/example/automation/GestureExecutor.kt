@@ -17,7 +17,7 @@ class GestureExecutor(
     private val service: AccessibilityService,
     private val screenSizeProvider: () -> Pair<Int, Int>,
     private val isMultiWindowProvider: () -> Boolean,
-    private val overlayBoundsProvider: () -> Rect?,
+    private val overlayBoundsProvider: () -> List<Rect>,
     private val setOverlayPassthrough: (Boolean) -> Unit
 ) {
     private val gestureMutex = Mutex()
@@ -55,16 +55,16 @@ class GestureExecutor(
 
     suspend fun tapPoint(rawX: Int, rawY: Int): Boolean {
         return gestureMutex.withLock {
-            val pad = (8f * service.resources.displayMetrics.density).toInt()
-            val covered = overlayBoundsProvider()?.let { r ->
+            val pad = (6f * service.resources.displayMetrics.density).toInt()
+            val covered = overlayBoundsProvider().any { r ->
                 Rect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad).contains(rawX, rawY)
-            } == true
+            }
             if (covered) {
                 setOverlayPassthrough(true)
                 try {
-                    delay(120L)
+                    delay(55L)
                     val ok = dispatchTap(rawX, rawY)
-                    delay(50L)
+                    delay(25L)
                     ok
                 } finally {
                     setOverlayPassthrough(false)
@@ -79,7 +79,7 @@ class GestureExecutor(
         winBounds: Rect,
         startYFrac: Float,
         endYFrac: Float,
-        durationMs: Long = 240L,
+        durationMs: Long = 180L,
         xFrac: Float = 0.50f
     ): Boolean {
         val x = winBounds.left + winBounds.width() * xFrac
@@ -96,10 +96,10 @@ class GestureExecutor(
         )
 
         return gestureMutex.withLock {
-            val covered = overlayBoundsProvider()?.let { Rect.intersects(it, band) } == true
+            val covered = overlayBoundsProvider().any { Rect.intersects(it, band) }
             if (covered) setOverlayPassthrough(true)
             try {
-                if (covered) delay(90L)
+                if (covered) delay(45L)
                 val path = Path().apply {
                     moveTo(x, startY)
                     lineTo(x, endY)
@@ -107,7 +107,7 @@ class GestureExecutor(
                 val gesture = GestureDescription.Builder()
                     .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
                     .build()
-                dispatch(gesture, durationMs + 1500L)
+                dispatch(gesture, durationMs + 1200L)
             } finally {
                 if (covered) setOverlayPassthrough(false)
             }
@@ -164,11 +164,11 @@ class GestureExecutor(
             moveTo(x.toFloat(), y.toFloat())
             lineTo((x + 1f).coerceAtMost(realW - 1f), (y + 1f).coerceAtMost(realH - 1f))
         }
-        val duration = Random.nextLong(42L, 68L)
+        val duration = Random.nextLong(28L, 44L)
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
             .build()
-        return dispatch(gesture, 1800L)
+        return dispatch(gesture, 1400L)
     }
 
     private suspend fun dispatch(gesture: GestureDescription, timeoutMs: Long): Boolean {

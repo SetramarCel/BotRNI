@@ -35,10 +35,10 @@ class PreferencesStore(private val context: Context) {
         }.getOrDefault(BrokenLinkAction.SKIP_AND_CONTINUE)
 
         AppConfig(
-            actionIntervalMs = (prefs[Keys.ACTION_INTERVAL_MS] ?: 160L).coerceIn(100L, 1000L),
+            actionIntervalMs = (prefs[Keys.ACTION_INTERVAL_MS] ?: 80L).coerceIn(50L, 600L),
             postReturnVerifyDelayMs = (prefs[Keys.VERIFY_DELAY_MS] ?: 2_000L).coerceIn(1500L, 6000L),
-            followSettleDelayMs = (prefs[Keys.FOLLOW_SETTLE_MS] ?: 850L).coerceIn(500L, 2000L),
-            loadingTimeoutSeconds = (prefs[Keys.LOADING_TIMEOUT_SEC] ?: 20).coerceIn(10, 45),
+            followSettleDelayMs = (prefs[Keys.FOLLOW_SETTLE_MS] ?: 600L).coerceIn(350L, 1800L),
+            loadingTimeoutSeconds = (prefs[Keys.LOADING_TIMEOUT_SEC] ?: 18).coerceIn(8, 45),
             showFloatingOverlay = prefs[Keys.SHOW_OVERLAY] ?: true,
             keepScreenAwake = prefs[Keys.KEEP_AWAKE] ?: true,
             autoCheckUpdate24h = prefs[Keys.AUTO_UPDATE_24H] ?: true,
@@ -56,10 +56,10 @@ class PreferencesStore(private val context: Context) {
     suspend fun updateConfig(transform: (AppConfig) -> AppConfig) {
         context.asabyrnimadaDataStore.edit { prefs ->
             val current = AppConfig(
-                actionIntervalMs = prefs[Keys.ACTION_INTERVAL_MS] ?: 160L,
+                actionIntervalMs = prefs[Keys.ACTION_INTERVAL_MS] ?: 80L,
                 postReturnVerifyDelayMs = prefs[Keys.VERIFY_DELAY_MS] ?: 2_000L,
-                followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_MS] ?: 850L,
-                loadingTimeoutSeconds = prefs[Keys.LOADING_TIMEOUT_SEC] ?: 20,
+                followSettleDelayMs = prefs[Keys.FOLLOW_SETTLE_MS] ?: 600L,
+                loadingTimeoutSeconds = prefs[Keys.LOADING_TIMEOUT_SEC] ?: 18,
                 showFloatingOverlay = prefs[Keys.SHOW_OVERLAY] ?: true,
                 keepScreenAwake = prefs[Keys.KEEP_AWAKE] ?: true,
                 autoCheckUpdate24h = prefs[Keys.AUTO_UPDATE_24H] ?: true,
@@ -73,10 +73,10 @@ class PreferencesStore(private val context: Context) {
                 preferChromeIgWeb = prefs[Keys.PREFER_CHROME_IG_WEB] ?: true
             )
             val next = transform(current)
-            prefs[Keys.ACTION_INTERVAL_MS] = next.actionIntervalMs.coerceIn(100L, 1000L)
+            prefs[Keys.ACTION_INTERVAL_MS] = next.actionIntervalMs.coerceIn(50L, 600L)
             prefs[Keys.VERIFY_DELAY_MS] = next.postReturnVerifyDelayMs.coerceIn(1500L, 6000L)
-            prefs[Keys.FOLLOW_SETTLE_MS] = next.followSettleDelayMs.coerceIn(500L, 2000L)
-            prefs[Keys.LOADING_TIMEOUT_SEC] = next.loadingTimeoutSeconds.coerceIn(10, 45)
+            prefs[Keys.FOLLOW_SETTLE_MS] = next.followSettleDelayMs.coerceIn(350L, 1800L)
+            prefs[Keys.LOADING_TIMEOUT_SEC] = next.loadingTimeoutSeconds.coerceIn(8, 45)
             prefs[Keys.SHOW_OVERLAY] = next.showFloatingOverlay
             prefs[Keys.KEEP_AWAKE] = next.keepScreenAwake
             prefs[Keys.AUTO_UPDATE_24H] = next.autoCheckUpdate24h

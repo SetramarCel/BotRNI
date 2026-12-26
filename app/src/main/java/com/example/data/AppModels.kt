@@ -26,10 +26,10 @@ enum class BrokenLinkAction {
 }
 
 data class AppConfig(
-    val actionIntervalMs: Long = 160L,
+    val actionIntervalMs: Long = 80L,
     val postReturnVerifyDelayMs: Long = 2_000L,
-    val followSettleDelayMs: Long = 850L,
-    val loadingTimeoutSeconds: Int = 20,
+    val followSettleDelayMs: Long = 600L,
+    val loadingTimeoutSeconds: Int = 18,
     val showFloatingOverlay: Boolean = true,
     val keepScreenAwake: Boolean = true,
     val autoCheckUpdate24h: Boolean = true,

@@ -57,7 +57,7 @@ fun SettingsTab(
                         title = "Réaction du bot",
                         valueText = "${config.actionIntervalMs} ms",
                         value = config.actionIntervalMs.toFloat(),
-                        range = 100f..600f,
+                        range = 50f..400f,
                         onValueChange = { v -> onUpdateConfig { it.copy(actionIntervalMs = v.roundToLong()) } }
                     )
 
@@ -89,8 +89,8 @@ fun SettingsTab(
                     Text("Comportement", style = MaterialTheme.typography.titleMedium)
 
                     SwitchRow(
-                        title = "Panneau flottant unique",
-                        subtitle = "Contrôles indépendants Chrome & Via",
+                        title = "2 panneaux flottants séparés",
+                        subtitle = "Un flottant Chrome + un flottant Via déplaçables",
                         checked = config.showFloatingOverlay,
                         tag = "switch_overlay",
                         onCheckedChange = { c -> onUpdateConfig { it.copy(showFloatingOverlay = c) } }

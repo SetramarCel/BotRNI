@@ -75,7 +75,26 @@ object ScreenReader {
 
     fun collectSmart(root: AccessibilityNodeInfo?, winBounds: Rect): List<NodeSnap> {
         val visible = collect(root, winBounds, includeInvisibleInBounds = false)
-        if (visible.size >= 18) return visible
+        // In split-screen, unfocused Chrome often exposes toolbar nodes as visible while WebView DOM
+        // nodes are marked isVisibleToUser=false! Check for real page content before trusting `visible`.
+        val hasPageContent = visible.any { snap ->
+            val l = TextNorm.foldAccents(snap.label)
+            l.contains("abonnement sur instagram") ||
+                l.contains("like sur instagram") ||
+                l.startsWith("commencer") ||
+                l.contains("verifier mon") ||
+                l.contains("tache suivante") ||
+                l.contains("www.instagram") ||
+                l == "taches" ||
+                l == "portefeuille" ||
+                l == "s'abonner" ||
+                l == "sabonner" ||
+                l == "suivre" ||
+                l == "follow" ||
+                l.contains("publications") ||
+                l.contains("abonnes")
+        }
+        if (hasPageContent && visible.size >= 24) return visible
         val expanded = collect(root, winBounds, includeInvisibleInBounds = true)
         return if (expanded.size > visible.size) expanded else visible
     }
@@ -203,10 +222,13 @@ object ScreenReader {
             val isProgress = cls.contains("progressbar") || vid.contains("progress_bar") ||
                 vid.contains("progressbar") || vid.contains("loading_bar")
             if (isProgress && !isIgnoredDecor) {
-                if (range == null) return true
-                val span = (range.max - range.min).coerceAtLeast(1f)
-                val pct = (range.current - range.min) / span
-                if (pct in 0.01f..0.98f) return true
+                // Only treat a ProgressBar as actively loading when it reports an in-flight range (0.02..0.97)
+                // so idle Chrome toolbar progress bars never stall PR.social!
+                if (range != null) {
+                    val span = (range.max - range.min).coerceAtLeast(1f)
+                    val pct = (range.current - range.min) / span
+                    if (pct in 0.02f..0.97f) return true
+                }
             }
         }
 

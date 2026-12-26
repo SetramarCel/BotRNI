@@ -58,7 +58,7 @@ class AsabyrnimadaService : AccessibilityService() {
             service = this,
             screenSizeProvider = ::realScreenSize,
             isMultiWindowProvider = ::isMultiWindow,
-            overlayBoundsProvider = { overlay?.getScreenBounds() },
+            overlayBoundsProvider = { overlay?.getAllScreenBounds().orEmpty() },
             setOverlayPassthrough = { overlay?.setTemporaryPassthrough(it) }
         )
 
@@ -174,7 +174,7 @@ class AsabyrnimadaService : AccessibilityService() {
                         AsabyrnimadaState.log("Erreur: ${e.message?.take(48) ?: "inconnue"}", target, isError = true)
                     }
                 }
-                delay(config.actionIntervalMs.coerceIn(100L, 400L))
+                delay(config.actionIntervalMs.coerceIn(45L, 250L))
             }
         }
         if (target == BotTarget.CHROME) chromeJob = job else viaJob = job

@@ -19,28 +19,70 @@ import com.example.data.BotRuntimeState
 import com.example.data.BotTarget
 import kotlin.math.abs
 
-@SuppressLint("SetTextI18n")
+/**
+ * Manages TWO separate, independently draggable floating overlays:
+ * one dedicated to Chrome and one dedicated to Via Browser.
+ */
 class FloatingOverlay(
     private val context: Context,
     private val wm: WindowManager
+) {
+    private val chromeBubble = SingleBotOverlay(context, wm, BotTarget.CHROME, "#3B82F6", initialYDp = 96)
+    private val viaBubble = SingleBotOverlay(context, wm, BotTarget.VIA, "#14B8A6", initialYDp = 340)
+
+    fun setKeepScreenAwake(enabled: Boolean) {
+        // Only apply KEEP_SCREEN_ON on one window to avoid duplicate flags
+        chromeBubble.setKeepScreenAwake(enabled)
+        viaBubble.setKeepScreenAwake(false)
+    }
+
+    fun setVisible(visible: Boolean) {
+        chromeBubble.setVisible(visible)
+        viaBubble.setVisible(visible)
+    }
+
+    fun setTemporaryPassthrough(enabled: Boolean) {
+        chromeBubble.setTemporaryPassthrough(enabled)
+        viaBubble.setTemporaryPassthrough(enabled)
+    }
+
+    fun getAllScreenBounds(): List<Rect> = listOfNotNull(
+        chromeBubble.getScreenBounds(),
+        viaBubble.getScreenBounds()
+    )
+
+    fun updateState(chrome: BotRuntimeState, via: BotRuntimeState) {
+        chromeBubble.updateState(chrome)
+        viaBubble.updateState(via)
+    }
+
+    fun remove() {
+        chromeBubble.remove()
+        viaBubble.remove()
+    }
+}
+
+@SuppressLint("SetTextI18n")
+private class SingleBotOverlay(
+    private val context: Context,
+    private val wm: WindowManager,
+    private val target: BotTarget,
+    private val accentHex: String,
+    initialYDp: Int
 ) {
     private val density = context.resources.displayMetrics.density
     private fun dp(v: Int): Int = (v * density).toInt()
 
     private var rootView: LinearLayout? = null
-    private var expandedPanel: LinearLayout? = null
-    private var collapseBtn: TextView? = null
-    private var chromeDot: View? = null
-    private var viaDot: View? = null
-    private var chromeDetail: TextView? = null
-    private var viaDetail: TextView? = null
-    private var chromePlayPause: TextView? = null
-    private var viaPlayPause: TextView? = null
+    private var controlsRow: LinearLayout? = null
+    private var statusDot: View? = null
+    private var countLabel: TextView? = null
+    private var playPauseBtn: TextView? = null
+    private var toggleBtn: TextView? = null
 
     private var isAdded = false
     private var isExpanded = true
-    private var keepAwake = true
-    private var visibleRequested = false
+    private var keepAwake = false
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -50,8 +92,8 @@ class FloatingOverlay(
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.END
-        x = dp(10)
-        y = dp(90)
+        x = dp(8)
+        y = dp(initialYDp)
     }
 
     fun setKeepScreenAwake(enabled: Boolean) {
@@ -61,7 +103,6 @@ class FloatingOverlay(
     }
 
     fun setVisible(visible: Boolean) {
-        visibleRequested = visible
         if (visible && !isAdded) {
             buildAndAttach()
         } else if (!visible && isAdded) {
@@ -72,7 +113,7 @@ class FloatingOverlay(
     fun setTemporaryPassthrough(enabled: Boolean) {
         if (!isAdded) return
         updateFlags(passthrough = enabled)
-        rootView?.alpha = if (enabled) 0.25f else 1.0f
+        rootView?.alpha = if (enabled) 0.22f else 1.0f
     }
 
     fun getScreenBounds(): Rect? {
@@ -83,13 +124,10 @@ class FloatingOverlay(
         return Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
     }
 
-    fun updateState(chrome: BotRuntimeState, via: BotRuntimeState) {
-        chromeDot?.background = dotDrawable(statusColor(chrome.status))
-        viaDot?.background = dotDrawable(statusColor(via.status))
-        chromeDetail?.text = "${chrome.status.label} · ${chrome.tasksCompleted}"
-        viaDetail?.text = "${via.status.label} · ${via.tasksCompleted}"
-        chromePlayPause?.text = if (chrome.isRunning && !chrome.isPaused) "⏸" else "▶"
-        viaPlayPause?.text = if (via.isRunning && !via.isPaused) "⏸" else "▶"
+    fun updateState(state: BotRuntimeState) {
+        statusDot?.background = dotDrawable(statusColor(state.status))
+        countLabel?.text = "${state.tasksCompleted}"
+        playPauseBtn?.text = if (state.isRunning && !state.isPaused) "⏸" else "▶"
     }
 
     fun remove() {
@@ -112,69 +150,109 @@ class FloatingOverlay(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildAndAttach() {
+        val accent = Color.parseColor(accentHex)
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#EE0F172A"))
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.parseColor("#55F97316"))
+                setColor(Color.parseColor("#E60F172A"))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), accent)
             }
         }
 
-        // Header bar (draggable)
+        // Draggable header pill: [dot] Chrome [count] [–/+]
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val dot = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { rightMargin = dp(5) }
+            background = dotDrawable(Color.GRAY)
+        }
         val title = TextView(context).apply {
-            text = "Asabyrnimada"
-            setTextColor(Color.WHITE)
-            textSize = 12f
+            text = target.shortLabel
+            setTextColor(accent)
+            textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, dp(8), 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, 0, dp(5), 0)
         }
-        val cDot = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { rightMargin = dp(4) }
-            background = dotDrawable(Color.GRAY)
-        }
-        val vDot = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { rightMargin = dp(6) }
-            background = dotDrawable(Color.GRAY)
+        val count = TextView(context).apply {
+            text = "0"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 10f
+            setPadding(0, 0, dp(4), 0)
         }
         val toggle = TextView(context).apply {
             text = "–"
             setTextColor(Color.parseColor("#FDBA74"))
-            textSize = 14f
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            minWidth = dp(28)
-            minHeight = dp(28)
+            minWidth = dp(24)
+            minHeight = dp(24)
             setOnClickListener {
                 isExpanded = !isExpanded
-                expandedPanel?.visibility = if (isExpanded) View.VISIBLE else View.GONE
+                controlsRow?.visibility = if (isExpanded) View.VISIBLE else View.GONE
                 text = if (isExpanded) "–" else "+"
             }
         }
+        header.addView(dot)
         header.addView(title)
-        header.addView(cDot)
-        header.addView(vDot)
+        header.addView(count)
         header.addView(toggle)
         container.addView(header)
 
-        // Expandable controls for BOTH bots independently
-        val panel = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, 0)
+        // Independent action buttons row: [▶/⏸] [■]
+        val actions = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, 0)
         }
+        val playPause = TextView(context).apply {
+            text = "▶"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(28)).apply { rightMargin = dp(5) }
+            background = GradientDrawable().apply {
+                setColor(accent)
+                cornerRadius = dp(8).toFloat()
+            }
+            setOnClickListener {
+                val s = if (target == BotTarget.CHROME) {
+                    AsabyrnimadaState.chromeState.value
+                } else {
+                    AsabyrnimadaState.viaState.value
+                }
+                if (s.isRunning && !s.isPaused) {
+                    AsabyrnimadaState.sendCommand(AsabyrnimadaState.BotCommand.Pause(target))
+                } else {
+                    AsabyrnimadaState.sendCommand(AsabyrnimadaState.BotCommand.Start(target))
+                }
+            }
+        }
+        val stop = TextView(context).apply {
+            text = "■"
+            setTextColor(Color.parseColor("#FCA5A5"))
+            textSize = 11f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(28))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#334155"))
+                cornerRadius = dp(8).toFloat()
+            }
+            setOnClickListener {
+                AsabyrnimadaState.sendCommand(AsabyrnimadaState.BotCommand.Stop(target))
+            }
+        }
+        actions.addView(playPause)
+        actions.addView(stop)
+        container.addView(actions)
 
-        val (chromeRow, cDetail, cBtn) = buildBotRow(BotTarget.CHROME, "#3B82F6")
-        val (viaRow, vDetail, vBtn) = buildBotRow(BotTarget.VIA, "#14B8A6")
-        panel.addView(chromeRow)
-        panel.addView(viaRow)
-        container.addView(panel)
-
-        // Dragging on header
+        // Smooth drag anywhere on the header pill
         var downX = 0f
         var downY = 0f
         var startX = 0
@@ -206,14 +284,11 @@ class FloatingOverlay(
             }
         }
 
-        chromeDot = cDot
-        viaDot = vDot
-        chromeDetail = cDetail
-        viaDetail = vDetail
-        chromePlayPause = cBtn
-        viaPlayPause = vBtn
-        expandedPanel = panel
-        collapseBtn = toggle
+        statusDot = dot
+        countLabel = count
+        playPauseBtn = playPause
+        toggleBtn = toggle
+        controlsRow = actions
         rootView = container
 
         updateFlags(passthrough = false)
@@ -223,77 +298,11 @@ class FloatingOverlay(
         }.getOrDefault(false)
         isAdded = ok
         if (ok) {
-            updateState(AsabyrnimadaState.chromeState.value, AsabyrnimadaState.viaState.value)
+            updateState(
+                if (target == BotTarget.CHROME) AsabyrnimadaState.chromeState.value
+                else AsabyrnimadaState.viaState.value
+            )
         }
-    }
-
-    private fun buildBotRow(target: BotTarget, accentHex: String): Triple<LinearLayout, TextView, TextView> {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(4), dp(4))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(4) }
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E293B"))
-                cornerRadius = dp(10).toFloat()
-            }
-        }
-        val tag = TextView(context).apply {
-            text = target.shortLabel
-            setTextColor(Color.parseColor(accentHex))
-            textSize = 11f
-            typeface = Typeface.DEFAULT_BOLD
-            minWidth = dp(46)
-        }
-        val status = TextView(context).apply {
-            text = "Arrêté"
-            setTextColor(Color.parseColor("#CBD5E1"))
-            textSize = 10f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(dp(84), LinearLayout.LayoutParams.WRAP_CONTENT)
-        }
-        val playPause = TextView(context).apply {
-            text = "▶"
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(28)).apply { leftMargin = dp(4) }
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F97316"))
-                cornerRadius = dp(8).toFloat()
-            }
-            setOnClickListener {
-                val s = if (target == BotTarget.CHROME) AsabyrnimadaState.chromeState.value else AsabyrnimadaState.viaState.value
-                if (s.isRunning && !s.isPaused) {
-                    AsabyrnimadaState.sendCommand(AsabyrnimadaState.BotCommand.Pause(target))
-                } else {
-                    AsabyrnimadaState.sendCommand(AsabyrnimadaState.BotCommand.Start(target))
-                }
-            }
-        }
-        val stop = TextView(context).apply {
-            text = "■"
-            setTextColor(Color.parseColor("#FCA5A5"))
-            textSize = 11f
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { leftMargin = dp(4) }
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#334155"))
-                cornerRadius = dp(8).toFloat()
-            }
-            setOnClickListener {
-                AsabyrnimadaState.sendCommand(AsabyrnimadaState.BotCommand.Stop(target))
-            }
-        }
-        row.addView(tag)
-        row.addView(status)
-        row.addView(playPause)
-        row.addView(stop)
-        return Triple(row, status, playPause)
     }
 
     private fun statusColor(status: BotRunStatus): Int = when (status) {
